@@ -1,8 +1,10 @@
 # Terminal Brasil
 
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) ![Windows, Mac e Linux](https://img.shields.io/badge/Windows%20%7C%20Mac%20%7C%20Linux-555555) ![Feito com Claude Code](https://img.shields.io/badge/Feito%20com-Claude%20Code-D97757)
+
 Um terminal de mercado do Brasil que roda na janela de comando, inspirado nos terminais profissionais. Mostra bolsa, juros, inflação, dólar, as projeções do Focus e as notícias do dia, com a fonte e a data de cada dado.
 
-![Tela principal](imagens/tela.png)
+![Tela principal](terminal-brasil/imagens/tela.png)
 
 ## Por que existe
 
@@ -16,7 +18,7 @@ Sou contador e gosto de tecnologia. Queria ver o mercado brasileiro em uma tela 
 - **Brasil:** Selic, IPCA, dólar PTAX e o que o mercado espera para o ano que vem, segundo o Focus.
 - **Notícias:** manchetes em uma tela separada, com filtro para os ativos da sua lista.
 
-![Tela de notícias](imagens/noticias.png)
+![Tela de notícias](terminal-brasil/imagens/noticias.png)
 
 ## Como rodar
 
