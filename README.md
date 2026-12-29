@@ -2,6 +2,8 @@
 
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) ![Windows, Mac e Linux](https://img.shields.io/badge/Windows%20%7C%20Mac%20%7C%20Linux-555555) ![Feito com Claude Code](https://img.shields.io/badge/Feito%20com-Claude%20Code-D97757)
 
+> **In English:** Brazilian market terminal: quotes, interest rates, inflation, FX, forecasts and news on one screen. Built by an accountant with Claude Code. Documentation in Portuguese.
+
 Um terminal de mercado do Brasil que roda na janela de comando, inspirado nos terminais profissionais. Mostra bolsa, juros, inflação, dólar, as projeções do Focus e as notícias do dia, com a fonte e a data de cada dado.
 
 ![Tela principal](terminal-brasil/imagens/tela.png)
