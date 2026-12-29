@@ -1,72 +1,85 @@
 # Terminal Brasil
 
-![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) ![Windows, Mac e Linux](https://img.shields.io/badge/Windows%20%7C%20Mac%20%7C%20Linux-555555) ![Feito com Claude Code](https://img.shields.io/badge/Feito%20com-Claude%20Code-D97757)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) ![Windows, Mac and Linux](https://img.shields.io/badge/Windows%20%7C%20Mac%20%7C%20Linux-555555) ![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-D97757)
 
-> **In English:** Brazilian market terminal: quotes, interest rates, inflation, FX, forecasts and news on one screen. Built by an accountant with Claude Code. Documentation in Portuguese.
+**English** | [Português](README.pt-BR.md)
 
-Um terminal de mercado do Brasil que roda na janela de comando, inspirado nos terminais profissionais. Mostra bolsa, juros, inflação, dólar, as projeções do Focus e as notícias do dia, com a fonte e a data de cada dado.
+A Brazilian market terminal that runs in the command line, inspired by professional terminals. It shows stocks, interest rates, inflation, the US dollar, market forecasts and the day's news, with the source and date of every figure.
 
-![Tela principal](terminal-brasil/imagens/tela.png)
+The app itself is in Portuguese. The [glossary](#glossary) below explains the terms you will see on screen.
 
-## Por que existe
+![Main screen](terminal-brasil/imagens/tela.png)
 
-Sou contador e gosto de tecnologia. Queria ver o mercado brasileiro em uma tela só, e este projeto foi **produzido com o [Claude Code](https://claude.com/claude-code)**: eu disse o que queria e testei, e ele escreveu o código.
+## Why it exists
 
-## O que tem na tela
+I am an accountant who likes technology. I wanted to see the Brazilian market on a single screen, and this project was **built with [Claude Code](https://claude.com/claude-code)**: I said what I wanted and tested it, and it wrote the code.
 
-- **Índices:** Ibovespa, petróleo Brent, ouro e bitcoin.
-- **Ativos:** preço, variação do dia e um gráfico pequeno em cada linha. Dá para adicionar e remover ativos.
-- **Ativo escolhido:** gráfico dos últimos 6 meses.
-- **Brasil:** Selic, IPCA, dólar PTAX e o que o mercado espera para o ano que vem, segundo o Focus.
-- **Notícias:** manchetes em uma tela separada, com filtro para os ativos da sua lista.
+## What is on the screen
 
-![Tela de notícias](terminal-brasil/imagens/noticias.png)
+- **Indicators (Índices):** Ibovespa, Brent crude, gold and bitcoin.
+- **Assets (Ativos):** price, daily change and a small chart on each row. You can add and remove assets.
+- **Selected asset:** chart of the last 6 months.
+- **Brazil (Brasil):** Selic, IPCA, the PTAX dollar rate and what the market expects for next year, according to the Focus survey.
+- **News (Notícias):** headlines on a separate screen, with a filter for the assets on your list. The headlines are in Portuguese.
 
-## Como rodar
+![News screen](terminal-brasil/imagens/noticias.png)
 
-Você precisa do [Python](https://www.python.org/downloads/) 3.11 ou mais novo.
+## Glossary
 
-1. Baixe o projeto em **Code > Download ZIP** e extraia, ou use `git clone`.
-2. Abra a pasta do projeto no terminal.
-3. Rode o comando do seu sistema:
+| Term | Meaning |
+|---|---|
+| B3 | The Brazilian stock exchange |
+| Ibovespa | The main index of the Brazilian stock market |
+| Selic | Brazil's benchmark interest rate |
+| IPCA | Brazil's official consumer inflation index |
+| PTAX | The US dollar reference rate published by the Central Bank of Brazil |
+| Focus | The Central Bank's weekly survey of market forecasts |
 
-| Sistema | Comando |
+## How to run
+
+You need [Python](https://www.python.org/downloads/) 3.11 or newer.
+
+1. Download the project from **Code > Download ZIP** and extract it, or use `git clone`.
+2. Open the project folder in your terminal.
+3. Run the command for your system:
+
+| System | Command |
 |---|---|
 | Windows | `.\terminal.bat` |
-| Mac e Linux | `sh terminal.sh` |
+| Mac and Linux | `sh terminal.sh` |
 
-Na primeira vez ele instala as bibliotecas em uma pasta `.venv`, dentro do projeto. Depois disso, abre direto.
+The first run installs the libraries in a `.venv` folder inside the project. After that, it opens right away.
 
-## Teclas
+## Keys
 
-| Tecla | O que faz |
+| Key | What it does |
 |---|---|
-| Setas | Troca de ativo |
-| `a` | Adiciona um ativo, pelo código da B3 (`ABEV3`) ou do Yahoo (`AAPL`, `ETH-USD`) |
-| `d` | Remove o ativo escolhido |
-| `n` | Abre as notícias |
-| `r` | Atualiza agora |
-| `q` | Sai |
+| Arrows | Move between assets |
+| `a` | Adds an asset, by its B3 ticker (`ABEV3`) or Yahoo ticker (`AAPL`, `ETH-USD`) |
+| `d` | Removes the selected asset |
+| `n` | Opens the news |
+| `r` | Refreshes now |
+| `q` | Quits |
 
-Nas notícias, `Enter` abre a matéria no navegador, `f` mostra só as que citam os seus ativos e `Esc` volta.
+On the news screen, `Enter` opens the story in your browser, `f` shows only stories that mention your assets, and `Esc` goes back.
 
-## De onde vêm os dados
+## Where the data comes from
 
-| Dado | Fonte |
+| Data | Source |
 |---|---|
-| Selic, IPCA, dólar PTAX e Focus | Banco Central do Brasil, com a biblioteca [python-bcb](https://github.com/wilsonfreitas/python-bcb) |
-| Cotações | Yahoo Finance, com a biblioteca [yfinance](https://github.com/ranaroussi/yfinance) |
-| Notícias | RSS da [InfoMoney](https://www.infomoney.com.br/) e do [Money Times](https://www.moneytimes.com.br/) |
+| Selic, IPCA, PTAX dollar rate and Focus | Central Bank of Brazil, through the [python-bcb](https://github.com/wilsonfreitas/python-bcb) library |
+| Quotes | Yahoo Finance, through the [yfinance](https://github.com/ranaroussi/yfinance) library |
+| News | RSS feeds from [InfoMoney](https://www.infomoney.com.br/) and [Money Times](https://www.moneytimes.com.br/) |
 
-A tela é feita com o [Textual](https://github.com/Textualize/textual).
+The interface is built with [Textual](https://github.com/Textualize/textual).
 
-**Nenhum número é inventado.** Se uma fonte não responde, a tela diz qual foi e mostra o último dado recebido, com a data dele. As cotações se atualizam a cada minuto e os dados do Banco Central, a cada 30 minutos.
+**No number is made up.** If a source does not respond, the screen says which one and shows the last data received, with its date. Quotes refresh every minute and Central Bank data every 30 minutes.
 
-## Limitações
+## Limitations
 
-- As cotações podem chegar com atraso. Nos testes, as da B3 vieram cerca de 15 minutos atrasadas. A tela mostra o horário de cada uma.
-- O filtro de notícias procura o código ou o nome do ativo no título, então às vezes erra.
+- Quotes may be delayed. In testing, B3 quotes arrived about 15 minutes late. The screen shows the time of each one.
+- The news filter looks for the asset's ticker or name in the headline, so it sometimes gets it wrong.
 
-## Aviso
+## Disclaimer
 
-Projeto pessoal, para estudo e consulta. Não é recomendação de investimento e não tem vínculo com a Bloomberg, a B3, o Banco Central, o Yahoo ou os sites de notícias. O uso dos dados segue as regras de cada fonte.
+Personal project, for study and reference. It is not investment advice and is not affiliated with Bloomberg, B3, the Central Bank of Brazil, Yahoo or the news sites. Use of the data is subject to each source's terms.
