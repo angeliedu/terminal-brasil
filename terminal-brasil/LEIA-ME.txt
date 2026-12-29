@@ -1,0 +1,19 @@
+TERMINAL BRASIL
+
+Windows:      abra a pasta no terminal e rode   .\terminal.bat
+Mac e Linux:  ./terminal.sh
+
+Precisa do Python 3.11 ou mais novo (https://www.python.org/downloads/).
+Na primeira vez ele instala as bibliotecas numa pasta .venv aqui dentro.
+
+Setas: troca de ativo    a: adiciona ativo    d: remove o escolhido
+n: notícias             r: atualiza agora    q: sai
+
+Para adicionar, use o código da B3 (ABEV3, KNRI11) ou o do Yahoo (AAPL, ETH-USD).
+A lista fica guardada para a próxima vez.
+
+Nas notícias: setas escolhem, Enter abre no navegador, f mostra só as dos seus
+ativos, Esc volta.
+
+As cotações se atualizam a cada 1 minuto e o Banco Central a cada 30 minutos.
+Quando uma fonte falha, o aviso aparece em amarelo com a data do último dado.
