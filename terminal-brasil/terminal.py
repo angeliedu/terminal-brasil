@@ -14,6 +14,9 @@ from textual.widget import Widget
 from textual.widgets import DataTable, Footer, Input, Static
 
 import fontes
+import negociacao
+import planilha
+import proventos
 from fontes import ACOES, FOCUS, INDICES, PTAX, SERIES, SGS, SP, YAHOO, Ativo, Dado, Posicao
 
 ALTA, BAIXA, AVISO, FRACO, DESTAQUE = "#3ddc84", "#ff6b6b", "#ffb000", "#8a8f98", "#ffb000"
@@ -574,9 +577,11 @@ class Carteira(ModalScreen):
         ("escape", "dismiss", "Voltar"),
         ("a", "comprar", "Compra"),
         ("v", "vender", "Venda"),
-        ("m", "alternar", "Posição / compras e vendas"),
+        ("m", "alternar", "Posição / lista"),
         ("e", "editar", "Editar"),
         ("d", "apagar", "Apagar"),
+        ("p", "dividendos", "Dividendos"),
+        ("i", "importar", "Importar"),
         ("r", "atualizar", "Atualizar"),
         ("q", "app.quit", "Sair"),
     ]
@@ -652,6 +657,36 @@ class Carteira(ModalScreen):
         if self.detalhe:
             codigo = next((str(i) for i, p in enumerate(self.app.carteira) if p.ativo.codigo == codigo), None)
         self.desenhar(codigo)
+
+    def action_importar(self) -> None:
+        self.app.push_screen(Importar("negociação", "movimentação"), self.leu)
+
+    def leu(self, lido) -> None:
+        if lido:
+            self.app.push_screen(Conferir(lido), self.importou)
+
+    def importou(self, propostas) -> None:
+        if not propostas:
+            return
+        try:
+            fontes.copiar_carteira()
+        except OSError:
+            self.notify("Não consegui guardar uma cópia da carteira atual, então não importei nada.", severity="error", timeout=15)
+            return
+        app = self.app
+        app.carteira[:] = negociacao.aplicar(app.carteira, propostas)
+        app.cotacoes.update({p.ativo.codigo: p.dado for p in propostas if p.ativo})
+        app.guardar_carteira()
+        app.buscar_historico()
+        quantos = sum(p.novas for p in propostas if p.usar_b3 and not p.recusa)
+        self.notify("1 lançamento importado da B3." if quantos == 1 else f"{quantos} lançamentos importados da B3.")
+        if app.ultimo_arquivo:
+            self.notify("Este arquivo também traz seus dividendos: tecle p, depois i e Enter.", timeout=15)
+        self.detalhe = False
+        self.desenhar()
+
+    def action_dividendos(self) -> None:
+        self.app.push_screen(Dividendos())
 
     def action_comprar(self) -> None:
         sugestao = self.codigo_escolhido() or self.app.escolhida.codigo
@@ -789,7 +824,7 @@ class Carteira(ModalScreen):
         caixa, posicoes = self.query_one("#total", Static), self.app.carteira
         if not posicoes:
             caixa.border_subtitle = ""
-            caixa.update(Text("Sua carteira está vazia. Tecle a para adicionar uma compra, com data, quantidade e preço.\n"
+            caixa.update(Text("Sua carteira está vazia. Tecle a para adicionar uma compra ou i para importar da B3.\n"
                               "Os dados ficam só neste computador.", FRACO))
             return
         cotacoes, ptax = self.app.cotacoes, self.app.ptax
@@ -824,7 +859,7 @@ class Carteira(ModalScreen):
         for codigo, curto, dia, fator in self.app.desdobramentos():
             t.append(f"\n⚠ {curto} teve desdobramento ou grupamento em {data_br(dia)} (cada ação virou {quantidade(fator)}), depois da compra. "
                      "Confira se a quantidade e o preço já estão ajustados.", AVISO)
-        t.append("\nNão entram dividendos, taxas nem impostos.", FRACO)
+        t.append("\nNão entram dividendos (tecle p para ver), taxas nem impostos.", FRACO)
         caixa.update(t)
         datas = [d.quando for p in posicoes if p.ativo.codigo in com_saldo and (d := cotacoes.get(p.ativo.codigo)) and d.quando]
         # a mais antiga: o total é tão atual quanto o seu preço mais velho
@@ -859,6 +894,352 @@ class Carteira(ModalScreen):
             legenda, cor = (f"{YAHOO}{dolar} · até {data_br(pontos[-1][0])}" if pontos else ""), FRACO
         quadro.border_subtitle = legenda
         quadro.styles.border_subtitle_color = cor
+
+
+# ------------------------------------------------------------------ dividendos
+
+MESES = "jan fev mar abr mai jun jul ago set out nov dez".split()
+
+
+def nome_periodo(chave: str) -> str:
+    return f"{MESES[int(chave[5:]) - 1]}/{chave[:4]}" if "-" in chave else chave
+
+
+class Importar(ModalScreen):
+    """Pede um relatório em Excel da Área do Investidor: proventos recebidos ou negociação."""
+
+    ajuda = Text("Enter importa · Esc cancela. O arquivo só é lido, e os dados ficam neste computador.", FRACO)
+    BINDINGS = [("escape", "dismiss", "Cancelar")]
+    CSS = """
+    Importar { align: center middle; background: #0b0d10 70%; }
+    #caixa { width: 84; height: auto; border: round #ffb000; border-title-color: #ffb000; background: #14181d; padding: 1 2; }
+    #caixa Input { border: none; height: 1; margin: 1 0; padding: 0 1; background: #263445; }
+    #aviso { height: auto; }
+    """
+
+    def __init__(self, *relatorios: str) -> None:
+        super().__init__()
+        self.relatorios = relatorios
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="caixa"):
+            yield Static(Text("1. Entre na Área do Investidor: https://www.investidor.b3.com.br\n"
+                              f"2. Abra o relatório de {self.relatorios[0]} (o de {self.relatorios[1]} também serve) e escolha o período.\n"
+                              "3. Baixe em Excel e cole abaixo o caminho do arquivo.", FRACO))
+            nome = "negociacao" if self.relatorios[0] == "negociação" else "proventos"
+            yield Input(self.app.ultimo_arquivo or planilha.sugestao(nome[:8], "movimentacao", "b3"), placeholder=rf"C:\Users\voce\Downloads\{nome}.xlsx")
+            yield Static(self.ajuda, id="aviso")
+
+    def on_mount(self) -> None:
+        self.query_one("#caixa").border_title = f"Importar da B3 · {self.relatorios[0]}"
+
+    def on_input_submitted(self, evento: Input.Submitted) -> None:
+        if not evento.value.strip():
+            return
+        try:
+            ler = negociacao.ler if self.relatorios[0] == "negociação" else proventos.ler_extrato
+            lido = ler(evento.value)
+        except planilha.ArquivoRecusado as erro:
+            self.query_one("#caixa").styles.border = ("round", BAIXA)
+            self.query_one("#aviso", Static).update(Text.assemble((" NÃO IMPORTEI ", f"bold #000000 on {BAIXA}"), "\n", (str(erro), f"bold {BAIXA}")))
+            self.app.bell()
+        else:
+            self.app.ultimo_arquivo = evento.value if "movimentacao" in planilha.simples(getattr(lido, "relatorio", "")) else ""
+            self.dismiss(lido)
+
+    def on_input_changed(self) -> None:
+        self.query_one("#caixa").styles.border = ("round", DESTAQUE)
+        self.query_one("#aviso", Static).update(self.ajuda)
+
+
+class Conferir(ModalScreen):
+    """O que o relatório de negociação faria com a carteira. Só grava com a tecla g."""
+
+    BINDINGS = [
+        ("escape", "dismiss", "Cancelar"),
+        ("t", "trocar", "Manter a minha / usar a da B3"),
+        ("g", "gravar", "Gravar na carteira"),
+    ]
+    CSS = """
+    Conferir { background: #0b0d10; layout: vertical; }
+    Conferir DataTable { height: 1fr; max-height: 100%; scrollbar-size: 1 1; }
+    #notas { height: auto; max-height: 50%; border: round #2c323b; border-title-color: #ffb000; border-subtitle-color: #8a8f98; padding: 0 1; }
+    """
+
+    def __init__(self, lido: negociacao.Lido) -> None:
+        super().__init__()
+        self.lido, self.propostas, self.feitas, self.pronto = lido, [], 0, False
+
+    def compose(self) -> ComposeResult:
+        yield DataTable(cursor_type="row")
+        yield Static(id="notas")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one(DataTable).border_title = "Conferir antes de gravar"
+        self.query_one(DataTable).focus()
+        self.query_one("#notas").border_title = "Importação da B3"
+        self.desenhar()
+        self.consultar(list(self.app.carteira))
+
+    @work(thread=True, exclusive=True)
+    def consultar(self, carteira: list[Posicao]) -> None:
+        por_codigo: dict[str, list] = {}
+        for n in self.lido.negocios:
+            por_codigo.setdefault(n.codigo, []).append(n)
+
+        def um(par):
+            proposta = negociacao.propor(par[0], par[1], self.lido, carteira)
+            self.app.call_from_thread(self.andou)
+            return proposta
+
+        with ThreadPoolExecutor(4) as fila:
+            propostas = list(fila.map(um, por_codigo.items()))
+        self.app.call_from_thread(self.chegou, propostas)
+
+    def andou(self) -> None:
+        self.feitas += 1
+        if self.is_attached:
+            self.desenhar_notas()
+
+    def chegou(self, propostas: list) -> None:
+        self.propostas, self.pronto = propostas, True
+        if self.is_attached:
+            self.desenhar()
+
+    def action_trocar(self) -> None:
+        linha = self.query_one(DataTable).cursor_row
+        if 0 <= linha < len(self.propostas) and self.propostas[linha].conflito and not self.propostas[linha].recusa:
+            self.propostas[linha].usar_b3 = not self.propostas[linha].usar_b3
+            self.desenhar()
+        else:
+            self.notify("Só dá para trocar nos ativos que você já tinha cadastrado de outro jeito.")
+
+    def action_gravar(self) -> None:
+        if not self.pronto:
+            self.notify("Espere terminar a consulta.")
+        elif not any(p.novas and p.usar_b3 and not p.recusa for p in self.propostas):
+            self.notify("Não há nada novo para gravar.")
+        else:
+            self.dismiss(self.propostas)
+
+    def desenhar(self) -> None:
+        tabela = self.query_one(DataTable)
+        linha = tabela.cursor_row
+        tabela.clear(columns=True)
+        for titulo in ("Código", "Compras", "Vendas", "Saldo", "Preço médio", "O que acontece"):
+            tabela.add_column(Text(titulo, justify="left" if titulo in ("Código", "O que acontece") else "right"))
+        for p in self.propostas:
+            movs = p.final if not p.recusa else []
+            a = fontes.apurar(movs)
+            if p.recusa:
+                nota, cor = f"⚠ fora: {p.recusa}", AVISO
+            elif p.conflito and not p.usar_b3:
+                nota, cor = "⚠ difere do que você cadastrou: mantém o seu (t troca)", AVISO
+            elif p.conflito:
+                nota, cor = "usa a B3 no lugar do que você cadastrou (t desfaz)", AZUL
+            elif not p.novas:
+                nota, cor = "já está na carteira", FRACO
+            else:
+                nota, cor = f"{p.novas} {'lançamento novo' if p.novas == 1 else 'lançamentos novos'}", ALTA
+            numeros = [str(sum(m.tipo == t for m in movs)) for t in ("compra", "venda")]
+            numeros += [quantidade(a.quantidade), dinheiro(a.medio, p.ativo.unidade) if a.quantidade else "—"] if movs else ["—", "—"]
+            tabela.add_row(Text(p.codigo, f"bold {DESTAQUE}"), *[Text(n if movs else "—", justify="right") for n in numeros], Text(nota, cor))
+        tabela.move_cursor(row=max(linha, 0))
+        self.desenhar_notas()
+
+    def desenhar_notas(self) -> None:
+        caixa, t = self.query_one("#notas", Static), Text()
+        inicio, fim = self.lido.periodo
+        if not self.pronto:
+            total = len({n.codigo for n in self.lido.negocios})
+            t.append(f"Consultando o {YAHOO}: {self.feitas} de {total} ativos…", FRACO)
+        else:
+            t.append("Compare o saldo com a sua posição no site da B3 antes de gravar.", "bold")
+            t.append("\nQuantidade e preço já estão ajustados pelos desdobramentos que o Yahoo informa.", FRACO)
+            if any(p.recusa.startswith("falta a compra") for p in self.propostas):
+                t.append("\n⚠ Faltou compra: o histórico da B3 começa em 01/11/2019 e pode não trazer IPO nem transferência. "
+                         "Cadastre essa compra com a tecla a e importe de novo.", AVISO)
+            if self.lido.relatorio == "movimentação":
+                t.append("\nEste relatório traz a data da liquidação, dois dias úteis depois do negócio. O de negociação traz a data exata.", FRACO)
+            if self.lido.avisos:
+                t.append(f"\n⚠ Houve subscrição em {', '.join(dict.fromkeys(self.lido.avisos))}. Essa compra não vem no relatório: confira o saldo.", AVISO)
+            if self.lido.outros:
+                t.append(f"\n⚠ Não entram opções, termo, renda fixa e Tesouro: {', '.join(self.lido.outros[:8])}{'…' if len(self.lido.outros) > 8 else ''}", AVISO)
+            if self.lido.ruins:
+                t.append(f"\n⚠ {self.lido.ruins} linhas ficaram de fora, sem data, quantidade ou preço legível.", AVISO)
+        caixa.border_subtitle = f"B3, {self.lido.relatorio.capitalize()} · de {data_br(inicio)} a {data_br(fim)}"
+        caixa.update(t)
+
+
+class Dividendos(ModalScreen):
+    """Evolução por mês (padrão) ou por ano, com o detalhe do período escolhido."""
+
+    BINDINGS = [
+        ("escape", "dismiss", "Voltar"),
+        ("m", "alternar", "Mês / ano"),
+        ("i", "importar", "Importar extrato da B3"),
+        ("f", "fonte", "Extrato / estimativa"),
+        ("r", "atualizar", "Atualizar"),
+        ("q", "app.quit", "Sair"),
+    ]
+    CSS = """
+    Dividendos { background: #0b0d10; layout: vertical; }
+    #meio { height: 1fr; }
+    Dividendos DataTable { width: 1fr; height: 100%; max-height: 100%; scrollbar-size: 0 1; }
+    #detalhe { width: 50; border: round #2c323b; border-title-color: #ffb000; padding: 0 1; scrollbar-size-vertical: 1; }
+    #detalhe Static { height: auto; }
+    #resumo { height: auto; border: round #2c323b; border-title-color: #ffb000; border-subtitle-color: #8a8f98; padding: 0 1; }
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.anual = False
+        self.periodos: list[proventos.Periodo] = []
+        self.extrato, self.aviso = proventos.carregar()
+        self.da_b3 = bool(self.extrato.proventos)
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="meio"):
+            yield DataTable(cursor_type="row")
+            with VerticalScroll(id="detalhe", can_focus=False):
+                yield Static(id="itens")
+        yield Static(id="resumo")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one(DataTable).focus()
+        if self.aviso:
+            self.notify(self.aviso, severity="warning", timeout=15)
+        self.app.buscar_historico()
+        self.call_after_refresh(self.desenhar, True)
+
+    def on_resize(self) -> None:
+        self.call_after_refresh(self.desenhar)
+
+    # --- ações
+
+    def action_atualizar(self) -> None:
+        self.app.action_atualizar()
+        self.app.buscar_historico(tudo=True)
+
+    def action_alternar(self) -> None:
+        self.anual = not self.anual
+        self.desenhar(True)
+
+    def action_fonte(self) -> None:
+        if not self.extrato.proventos:
+            self.notify("Ainda não há extrato da B3. Tecle i para importar.")
+            return
+        self.da_b3 = not self.da_b3
+        self.desenhar(True)
+
+    def action_importar(self) -> None:
+        self.app.push_screen(Importar("proventos recebidos", "movimentação"), self.importou)
+
+    def importou(self, lido) -> None:
+        if not lido:
+            return
+        novos, ruins = lido
+        self.extrato, quantos = proventos.importar(self.extrato, novos)
+        self.da_b3 = True
+        if not proventos.guardar(self.extrato):
+            self.notify("Não consegui gravar o extrato. Ele vale só até fechar.", severity="error", timeout=15)
+        self.notify(f"{quantos} proventos novos, de {len(novos)} no arquivo.")
+        if ruins:
+            self.notify(f"{ruins} linhas ficaram de fora, sem data ou valor legível.", severity="warning", timeout=15)
+        self.desenhar(True)
+
+    def on_data_table_row_highlighted(self) -> None:
+        self.desenhar_detalhe()
+
+    # --- desenho
+
+    def desenhar(self, no_fim: bool = False) -> None:
+        app, tabela = self.app, self.query_one(DataTable)
+        fora, velhos = [], []
+        if self.da_b3:
+            lista, cobre = self.extrato.proventos, self.extrato.periodos
+        else:
+            por_acao, velhos = app.dividendos_por_acao()
+            lista, fora = proventos.estimar(app.carteira, por_acao, app.serie_dolar())
+            excluidos = {c for c, _ in fora}
+            datas = [p.data for p in app.carteira if p.data and p.ativo.curto not in excluidos]
+            cobre = [[min(datas), fontes.hoje().isoformat()]] if datas else []
+        self.periodos = proventos.agrupar(lista, cobre, self.anual)
+        linha = len(self.periodos) - 1 if no_fim else min(tabela.cursor_row, len(self.periodos) - 1)
+        maior = max((p.valor for p in self.periodos), default=0)
+        espaco = max(tabela.size.width - 38, 8)
+        tabela.clear(columns=True)
+        tabela.add_column("Ano" if self.anual else "Mês", width=8)
+        tabela.add_column(Text("R$", justify="right"), width=14)
+        tabela.add_column("", width=espaco)
+        tabela.add_column("", width=5)
+        for p in self.periodos:
+            tem = p.meses or p.itens
+            barra = "█" * max(round(p.valor / maior * espaco), 1) if p.valor and maior else ""
+            tabela.add_row(Text(nome_periodo(p.chave), f"bold {DESTAQUE}"),
+                           Text(num(p.valor), "bold" if p.valor else FRACO, justify="right") if tem else Text("—", FRACO, justify="right"),
+                           Text(barra, ALTA) if tem else Text("sem dado", FRACO),
+                           Text(f"{p.meses} m" if tem and p.meses < p.total_meses else "", FRACO), key=p.chave)
+        tabela.move_cursor(row=max(linha, 0))
+        titulo = "por ano" if self.anual else "últimos 12 meses"
+        tabela.border_title = f"Dividendos recebidos · {titulo}" if self.da_b3 else f"ESTIMATIVA de dividendos pela data ex · {titulo}"
+        self.desenhar_detalhe()
+        self.desenhar_resumo(fora, velhos)
+
+    def desenhar_detalhe(self) -> None:
+        linha, caixa = self.query_one(DataTable).cursor_row, self.query_one("#detalhe")
+        if not 0 <= linha < len(self.periodos):
+            return
+        p, t = self.periodos[linha], Text()
+        caixa.border_title = f"{nome_periodo(p.chave)} · {'por ativo' if self.anual else 'pagamentos' if self.da_b3 else 'data ex'}"
+        if self.anual:
+            somas: dict[str, float] = {}
+            for i in p.itens:
+                somas[i.codigo] = somas.get(i.codigo, 0) + i.valor
+            for codigo, valor in sorted(somas.items(), key=lambda s: -s[1]):
+                t.append(f"{codigo[:18]:<18}", DESTAQUE).append(f"{num(valor):>14}", "bold").append(f"{num(valor / p.valor * 100, 1):>7}%\n", FRACO)
+        else:
+            for i in p.itens:
+                t.append(f"{data_br(i.data)[:5]}  ", FRACO).append(f"{i.codigo[:9]:<9} ", DESTAQUE)
+                t.append(f"{i.tipo[:13]:<13} ").append(f"{num(i.valor):>12}\n", "bold")
+        if not p.itens:
+            t.append("Nenhum provento neste período." if p.meses else "A fonte não cobre este período.", FRACO)
+        t.rstrip()
+        self.query_one("#itens", Static).update(t)
+
+    def desenhar_resumo(self, fora: list, velhos: list) -> None:
+        app, caixa, t = self.app, self.query_one("#resumo", Static), Text()
+        itens = [i for p in self.periodos for i in p.itens]
+        meses = sum(p.meses for p in self.periodos)
+        total = sum(i.valor for i in itens)
+        caixa.border_title = "Resumo do período"
+        t.append("Total  ", FRACO).append(f"R$ {num(total)}", "bold")
+        if meses:
+            t.append("     Média por mês  ", FRACO).append(f"R$ {num(total / meses)}", "bold")
+            t.append(f" ({meses} {'mês' if meses == 1 else 'meses'} com dado)", FRACO)
+        if self.da_b3:
+            tipos: dict[str, float] = {}
+            for i in itens:
+                tipos[i.tipo] = tipos.get(i.tipo, 0) + i.valor
+            if tipos:
+                t.append("\n" + "     ".join(f"{k} R$ {num(v)}" for k, v in sorted(tipos.items(), key=lambda s: -s[1])))
+            ultimo = max(fim for _, fim in self.extrato.periodos)
+            t.append(f"\nValor líquido, na data do pagamento. O extrato vai até {data_br(ultimo)}; para atualizar, baixe outro e tecle i.", FRACO)
+            caixa.border_subtitle = f"B3, Área do Investidor · importado em {quando(self.extrato.quando, ano=True)}"
+        else:
+            t.append("\nNão é o que caiu na conta: o Yahoo informa a data ex, não a do pagamento, e o valor bruto, sem separar JCP.", AVISO)
+            t.append("\nPara ver igual ao site da B3, tecle i e importe o relatório de proventos recebidos ou de movimentação.", FRACO)
+            if fora:
+                t.append("\n⚠ Fora da estimativa: " + ", ".join(f"{c} ({m})" for c, m in fora), AVISO)
+            if velhos:
+                t.append(f"\n⚠ {YAHOO} não respondeu para {', '.join(velhos)}. Usei o último dado recebido.", AVISO)
+            if not app.carteira:
+                t.append("\nSua carteira está vazia. Volte com Esc e tecle a para registrar uma compra.", FRACO)
+            dolar = f" e {PTAX}" if any(p.ativo.unidade == "US$" for p in app.carteira) else ""
+            caixa.border_subtitle = "buscando histórico…" if app.buscando_historico else f"{YAHOO}{dolar} · até {data_br(fontes.hoje().isoformat())}"
+        caixa.update(t)
 
 
 # ------------------------------------------------------------------------ tela
@@ -909,6 +1290,7 @@ class Terminal(App):
         self.historicos: dict[str, Dado] = {}  # código ou "ptax" -> série longa, só da carteira
         self.desde: dict[str, tuple] = {}  # código -> (primeira compra, dia em que buscou)
         self.buscando_historico = False
+        self.ultimo_arquivo = ""  # a movimentação serve à carteira e aos dividendos
         self.pendentes: set[str] = set()
         self.chegou: dict[str, datetime] = {}  # fonte -> última resposta boa nesta sessão
         self.escolhida = self.acoes[0]
@@ -965,12 +1347,30 @@ class Terminal(App):
             for dado in (self.historicos.get(p.ativo.codigo), self.cotacoes.get(p.ativo.codigo)):
                 for dia, fator in (dado.extra.get("desdobramentos") or []) if dado else []:
                     antes = [m for m in self.carteira if m.ativo.codigo == p.ativo.codigo and (m.data or "") < dia]
-                    if p.data and p.data < dia and fontes.apurar(antes).quantidade:
+                    if p.data and max(p.data, p.ajustado_ate) < dia and fontes.apurar(antes).quantidade:
                         achados[p.ativo.codigo, dia] = (p.ativo.codigo, p.ativo.curto, dia, fator)
         return list(achados.values())
 
     def serie_dolar(self) -> list:
         return fontes.juntar(self.historicos.get("ptax"), self.ptax)
+
+    def dividendos_por_acao(self) -> tuple[dict[str, list | None], list[str]]:
+        """O que o Yahoo informou de cada ativo da carteira, e quem ficou desatualizado."""
+        achados, velhos = {}, []
+        for codigo, movs in fontes.por_ativo(self.carteira).items():
+            longa, curta = self.historicos.get(codigo), self.cotacoes.get(codigo)
+            datas = [p.data for p in movs if p.data]
+            # sem a série longa, a curta só serve se já cobrir a primeira compra
+            if longa is None and not (curta and curta.pontos and datas and curta.pontos[0][0] <= min(datas)):
+                achados[codigo] = None
+                continue
+            partes = [d.extra["dividendos"] for d in (longa, curta) if d and d.extra.get("dividendos") is not None]
+            if longa is not None and longa.extra.get("dividendos") is None:
+                partes = []
+            achados[codigo] = sorted({dia: [dia, v] for parte in partes for dia, v in parte}.values()) if partes else None
+            if partes and any(d and d.erro for d in (longa, curta)):
+                velhos.append(movs[0].ativo.curto)
+        return achados, velhos
 
     def buscar_historico(self, tudo: bool = False) -> None:
         """Busca só o que falta: compra mais antiga que a série, dia virado ou falha."""
@@ -1015,7 +1415,7 @@ class Terminal(App):
 
     def redesenhar_carteira(self) -> None:
         for tela in self.screen_stack:
-            if isinstance(tela, Carteira):
+            if isinstance(tela, (Carteira, Dividendos)):
                 tela.desenhar()
 
     def action_carteira(self) -> None:

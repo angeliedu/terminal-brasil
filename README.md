@@ -21,7 +21,7 @@ I am an accountant who likes technology. I wanted to see the Brazilian market on
 - **Selected asset:** chart of the last 6 months.
 - **Brazil (Brasil):** Selic, IPCA, the PTAX dollar rate and what the market expects for next year, according to the Focus survey.
 - **News (Notícias):** headlines on a separate screen, with a filter for the assets on your list. The headlines are in Portuguese.
-- **My portfolio (Minha carteira):** your purchases and sales, with the position in each asset, the result and a chart of its growth.
+- **My portfolio (Minha carteira):** your purchases and sales, with the position in each asset, the result, a chart of its growth, and dividends by month and by year. You can build it from your B3 report.
 
 ![News screen](terminal-brasil/imagens/noticias.png)
 
@@ -29,13 +29,37 @@ I am an accountant who likes technology. I wanted to see the Brazilian market on
 
 ![Portfolio screen, with sample positions](terminal-brasil/imagens/carteira.png)
 
-The figures in the image are samples. On the portfolio screen, `a` records a purchase, `v` records a sale, `m` switches between positions and the list of purchases and sales, `e` edits, `d` twice deletes, and `Esc` goes back.
+The figures in the image are samples. On the portfolio screen, `a` records a purchase, `v` records a sale, `m` switches between positions and the list of purchases and sales, `i` imports from B3, `p` opens the dividends, `e` edits, `d` twice deletes, and `Esc` goes back.
 
 - **Your data stays on your computer**, in the `carteira.json` file, outside the project folder: in `%LOCALAPPDATA%\terminal-br` on Windows and `~/.cache/terminal-br` on Mac and Linux.
 - **The chart compares the portfolio's value with the total invested.** Purchases without a date count in the total but not in the chart.
 - **Totals are in Brazilian reais.** For assets in US dollars, each purchase and sale uses the PTAX selling rate of its own date.
 - **The result of a sale uses the average cost** of the purchases up to that day.
-- **Not included:** dividends, fees and taxes. The result is for tracking the portfolio, not for calculating income tax.
+- **Not included in the result:** dividends, fees and taxes. The result is for tracking the portfolio, not for calculating income tax.
+
+### Building the portfolio from your B3 report
+
+1. Sign in to B3's [investor area](https://www.investidor.b3.com.br) (Área do Investidor) and download the trades report (*negociação*) in Excel. The movements report (*movimentação*) works too.
+2. On the portfolio screen, press `i` and enter the path to the file.
+3. Compare the balance of each asset with your position on B3's site and press `g` to save.
+
+- **Nothing is saved before you check it**, and the previous portfolio is kept in a `carteira-antes-...json` file.
+- **B3's history starts on November 1, 2019** and may not include IPOs or transfers between brokers. If the purchase of something you sold is missing, the asset is left out and the screen says so. Add that purchase with `a` and import again.
+- **What you already entered is not duplicated.** If one of your entries differs from the report, the screen keeps yours, and the `t` key switches to B3's.
+- **Splits, reverse splits and bonus shares** are adjusted with Yahoo data. Leftover fractions leave the portfolio, and bonus shares come in at no cost, so the average cost may differ from the one used for income tax.
+- **The movements report has the settlement date**, two business days after the trade. An asset with stock lending is left out, because B3 uses the same name for sales and lending.
+- **Not included:** options, forward contracts, fixed income and Tesouro Direto (government bonds).
+
+### Dividends
+
+![Dividends screen, with sample figures](terminal-brasil/imagens/dividendos.png)
+
+On the portfolio screen, `p` opens the dividends of the last 12 months, month by month. The `m` key switches to the yearly view. The arrows select a period, and the panel on the side shows what makes it up.
+
+- **With the B3 report, the figures are what reached your account.** In B3's investor area, download the report of dividends received (*proventos recebidos*) or the movements report in Excel, and press `i` to import it. It has the payment date and the net amount. Importing again does not duplicate anything.
+- **Without the report, the screen shows an estimate** based on your purchases and sales and on Yahoo. It uses the ex-dividend date, not the payment date, and the gross amount, without separating JCP. So the month and the total may differ from B3's.
+- **The two sources are never mixed.** The `f` key switches between them.
+- **The imported report stays on your computer**, in the `proventos.json` file, next to the portfolio.
 
 ## Glossary
 
@@ -46,6 +70,7 @@ The figures in the image are samples. On the portfolio screen, `a` records a pur
 | Selic | Brazil's benchmark interest rate |
 | IPCA | Brazil's official consumer inflation index |
 | PTAX | The US dollar reference rate published by the Central Bank of Brazil |
+| JCP | Interest on equity, a payment to shareholders similar to a dividend but with tax withheld |
 | Focus | The Central Bank's weekly survey of market forecasts |
 
 ## How to run

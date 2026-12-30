@@ -201,6 +201,13 @@ def _desdobramentos(tabela) -> list:
     return [[d.date().isoformat(), float(v)] for d, v in tabela["Stock Splits"].items() if v and v == v]
 
 
+def _dividendos(tabela) -> list:
+    """[[data ex, valor bruto por ação]]"""
+    if "Dividends" not in tabela:
+        return []
+    return [[d.date().isoformat(), float(v)] for d, v in tabela["Dividends"].items() if v and v == v]
+
+
 def cotacao(codigo: str) -> Dado:
     def buscar() -> Dado:
         import yfinance as yf
@@ -232,7 +239,7 @@ def cotacao(codigo: str) -> Dado:
                 variacao = meta.get("regularMarketChangePercent")
                 quando = hora.astimezone(SP).isoformat(timespec="minutes")
         return Dado(YAHOO, pontos, quando, {"moeda": meta.get("currency"), "variacao": variacao,
-                     "desdobramentos": _desdobramentos(tabela),
+                     "desdobramentos": _desdobramentos(tabela), "dividendos": _dividendos(tabela),
                      "nome": meta.get("longName") or meta.get("shortName")})
 
     return _buscar(f"yahoo:{codigo}", YAHOO, buscar)
@@ -301,6 +308,8 @@ class Posicao:
     preco_medio: float  # na moeda do ativo
     data: str | None = None  # dia da compra ou venda; compra antiga pode não ter
     tipo: str = "compra"  # ou "venda"; aí preco_medio é o preço recebido
+    relatorio: str = ""  # "negociação" ou "movimentação", se veio da B3; na segunda a data é a da liquidação
+    ajustado_ate: str = ""  # dia da importação da B3, já com os desdobramentos até ali; vazio se foi à mão
 
     @property
     def custo(self) -> float:
@@ -319,7 +328,8 @@ def carregar_carteira() -> tuple[list[Posicao], str | None]:
         bruto = json.loads(arquivo.read_text(encoding="utf-8"))
         return [Posicao(Ativo(**p["ativo"]), float(p["quantidade"]), float(p["preco_medio"]),
                         date.fromisoformat(p["data"]).isoformat() if p.get("data") else None,
-                        "venda" if p.get("tipo") == "venda" else "compra") for p in bruto], None
+                        "venda" if p.get("tipo") == "venda" else "compra",
+                        str(p.get("relatorio") or ""), str(p.get("ajustado_ate") or "")) for p in bruto], None
     except FileNotFoundError:
         return [], None
     except OSError as erro:
@@ -343,6 +353,16 @@ def guardar_carteira(posicoes: list[Posicao]) -> bool:
         return True
     except OSError:
         return False
+
+
+def copiar_carteira() -> Path | None:
+    """Guarda a carteira como está antes de uma importação."""
+    arquivo = arquivo_carteira()
+    if not arquivo.exists():
+        return None
+    copia = arquivo.with_name(f"carteira-antes-{datetime.now(SP):%Y%m%d-%H%M%S}.json")
+    copia.write_bytes(arquivo.read_bytes())
+    return copia
 
 
 def ler_numero(texto: str) -> float | None:
@@ -393,7 +413,7 @@ def historico(codigo: str, desde: str) -> Dado:
         pontos = [[d.date().isoformat(), float(v)] for d, v in tabela["Close"].dropna().items()]
         if not pontos:
             raise SemDados("veio sem cotações")
-        return Dado(YAHOO, pontos, pontos[-1][0], {"desdobramentos": _desdobramentos(tabela)})
+        return Dado(YAHOO, pontos, pontos[-1][0], {"desdobramentos": _desdobramentos(tabela), "dividendos": _dividendos(tabela)})
 
     return _buscar(f"hist:{codigo}", YAHOO, buscar)
 

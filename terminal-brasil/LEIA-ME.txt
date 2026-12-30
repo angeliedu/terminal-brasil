@@ -16,6 +16,12 @@ Na carteira: a registra compra, v registra venda, m alterna entre a posição e 
 lista de compras e vendas, e edita, d duas vezes apaga, Esc volta. O resultado da
 venda usa o preço médio das compras. Os dados ficam só neste computador.
 
+Para montar a carteira com o relatório de negociação ou de movimentação da
+B3 (Excel), tecle i na carteira, confira o resumo e tecle g para gravar.
+
+Dividendos: na carteira, tecle p. m alterna entre mês e ano, i importa o relatório de
+proventos recebidos da B3 (Excel), f alterna entre o extrato e a estimativa do Yahoo.
+
 Nas notícias: setas escolhem, Enter abre no navegador, f mostra só as dos seus
 ativos, Esc volta.
 
