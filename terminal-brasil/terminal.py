@@ -14,9 +14,10 @@ from textual.widget import Widget
 from textual.widgets import DataTable, Footer, Input, Static
 
 import fontes
-from fontes import ACOES, FOCUS, INDICES, PTAX, SERIES, SGS, SP, YAHOO, Ativo, Dado
+from fontes import ACOES, FOCUS, INDICES, PTAX, SERIES, SGS, SP, YAHOO, Ativo, Dado, Posicao
 
 ALTA, BAIXA, AVISO, FRACO, DESTAQUE = "#3ddc84", "#ff6b6b", "#ffb000", "#8a8f98", "#ffb000"
+AZUL = "#5aa9ff"
 PREGOES_MINI = 10
 
 
@@ -54,9 +55,13 @@ def variacao(dado: Dado) -> Text:
     return Text(f"{sinal}{num(v)}%", cor)
 
 
-def cor_de(dado: Dado) -> str:
-    v = dado.variacao or 0
+def cor_num(v: float) -> str:
+    v = round(v, 2)
     return ALTA if v > 0 else BAIXA if v < 0 else FRACO
+
+
+def cor_de(dado: Dado) -> str:
+    return cor_num(dado.variacao or 0)
 
 
 def mini(dado: Dado, largura: int = PREGOES_MINI) -> Text:
@@ -81,10 +86,10 @@ def rodape(fonte: str, dado: Dado, carregando: bool, data: str | None = None) ->
 # --------------------------------------------------------------------- gráfico
 
 
-def linha_braille(valores: list[float], largura: int, altura: int) -> list[str]:
+def linha_braille(valores: list[float], largura: int, altura: int, limites: tuple | None = None) -> list[str]:
     """Desenha a série com pontos braille (2x4 por caractere)."""
     pl, pa = largura * 2, altura * 4
-    menor, maior = min(valores), max(valores)
+    menor, maior = limites or (min(valores), max(valores))
     faixa = (maior - menor) or 1
     n = len(valores)
     ys = []
@@ -348,6 +353,514 @@ class Noticias(ModalScreen):
         caixa.border_subtitle = f"{noticia['jornal']} · {quando(noticia['hora'], ano=True)}{citados}"
 
 
+# -------------------------------------------------------------------- carteira
+
+
+def data_br(iso: str | None) -> str:
+    return datetime.fromisoformat(iso).strftime("%d/%m/%Y") if iso else ""
+
+
+def dinheiro(valor: float, unidade: str, sinal: bool = False) -> str:
+    frente = "" if unidade == "R$" else f"{unidade} "
+    mais = ("+" if valor > 0 else "-" if valor < 0 else "") if sinal else ""
+    return f"{mais}{frente}{num(abs(valor) if sinal else valor)}"
+
+
+def quantidade(q: float) -> str:
+    inteiro, _, resto = f"{q:.8f}".rstrip("0").partition(".")
+    return num(int(inteiro), 0) + (f",{resto}" if resto else "")
+
+
+def resultado(valor: float, texto: str) -> Text:
+    valor = round(valor, 2) + 0.0
+    seta, cor = ("▲ ", ALTA) if valor > 0 else ("▼ ", BAIXA) if valor < 0 else ("", FRACO)
+    return Text(seta + texto, cor, justify="right")
+
+
+def em_reais(valor: float) -> str:
+    valor = round(valor, 2) + 0.0
+    return f"{'+' if valor > 0 else '-' if valor < 0 else ''}R$ {num(abs(valor))}"
+
+
+def com_sinal(valor: float, unidade: str) -> str:
+    return dinheiro(round(valor, 2) + 0.0, unidade, sinal=True)
+
+
+def pct_texto(pct: float) -> Text:
+    pct = round(pct, 2) + 0.0
+    return Text(f"{'+' if pct > 0 else ''}{num(pct)}%", cor_num(pct), justify="right")
+
+
+def falta_saldo(sem_saldo: tuple) -> str:
+    venda, havia = sem_saldo
+    return f"Em {data_br(venda.data)} você tinha {quantidade(havia)} {venda.ativo.curto}, e a venda é de {quantidade(venda.quantidade)}."
+
+
+class Movimento(ModalScreen):
+    """Formulário de compra ou venda. Com um movimento pronto, só edita."""
+
+    BINDINGS = [("escape", "dismiss", "Cancelar")]
+    CSS = """
+    Movimento { align: center middle; background: #000000 60%; }
+    Movimento #caixa { width: 66; height: auto; border: round #ffb000; border-title-color: #ffb000; background: #14181d; padding: 1 2; }
+    Movimento Static { height: auto; }
+    Movimento Input { height: 1; border: none; padding: 0 1; margin-bottom: 1; background: #263445; }
+    Movimento Input:focus { border: none; background: #34495f; }
+    """
+
+    def __init__(self, tipo: str, pronto: Posicao | None = None, ativo: Ativo | None = None,
+                 outros: list[Posicao] = (), codigo: str = "") -> None:
+        """`outros` são os demais movimentos do mesmo ativo, para conferir o saldo."""
+        super().__init__()
+        self.tipo, self.pronto, self.outros, self.codigo = tipo, pronto, list(outros), codigo
+        self.ativo = pronto.ativo if pronto else ativo
+
+    def compose(self) -> ComposeResult:
+        p, venda = self.pronto, self.tipo == "venda"
+        with Vertical(id="caixa") as caixa:
+            nome = f" de {self.ativo.curto}" if self.ativo else ""
+            caixa.border_title = f"{'Editar' if p else 'Registrar' if venda else 'Adicionar'} {self.tipo}{nome}"
+            if not self.ativo:
+                yield Static(Text("Código da B3 (PETR4) ou do Yahoo (AAPL)", FRACO))
+                yield Input(self.codigo, max_length=20, id="codigo")
+            yield Static(Text("Data da venda" if venda else "Data da compra (em branco se não souber)", FRACO))
+            yield Input(data_br(p.data) if p else "", placeholder="10/03/2026", max_length=10, id="data")
+            yield Static(Text("Quantidade vendida" if venda else "Quantidade", FRACO))
+            yield Input(quantidade(p.quantidade) if p else "", placeholder="100", max_length=24, id="qtd")
+            yield Static(Text(f"Preço {'recebido' if venda else 'pago'} por unidade, na moeda do ativo", FRACO))
+            yield Input(f"{p.preco_medio:.8f}".rstrip("0").rstrip(".").replace(".", ",") if p else "",
+                        placeholder="38,50", max_length=24, id="preco")
+            yield Static(id="aviso")
+
+    def on_mount(self) -> None:
+        self.query(Input).first().focus()
+        self.previa()
+
+    def on_input_changed(self) -> None:
+        self.previa()
+
+    def campos(self) -> tuple:
+        digitada = self.query_one("#data", Input).value.strip()
+        return (fontes.ler_data(digitada) if digitada else None,
+                fontes.ler_numero(self.query_one("#qtd", Input).value),
+                fontes.ler_numero(self.query_one("#preco", Input).value))
+
+    def previa(self) -> None:
+        """Mostra como os números foram lidos e, na venda, o resultado, antes de gravar."""
+        dia, q, preco = self.campos()
+        texto = "Enter confirma · Esc cancela"
+        if q and preco:
+            u = self.ativo.unidade if self.ativo else ""
+            moeda = f"{u} " if u else ""
+            conta = f"{quantidade(q)} × {moeda}{num(preco)} = {moeda}{num(q * preco)}\n"
+            if self.tipo == "venda" and dia and not isinstance(dia, str):
+                nova = Posicao(self.ativo, q, preco, dia.isoformat(), "venda")
+                a = fontes.apurar(self.outros + [nova])
+                if a.sem_saldo:
+                    conta += falta_saldo(a.sem_saldo) + "\n"
+                else:
+                    feita = next(v for v in a.vendas if v.mov is nova)
+                    conta += f"Preço médio {moeda}{num(feita.medio)} · resultado {com_sinal(feita.resultado, u)}\n"
+            texto = conta + texto
+        self.query_one("#aviso", Static).update(Text(texto, FRACO))
+
+    def avisar(self, texto: str, campo: str) -> None:
+        self.query_one("#aviso", Static).update(Text(texto, AVISO))
+        self.query_one(f"#{campo}", Input).focus()
+
+    def on_input_submitted(self, evento: Input.Submitted) -> None:
+        campos = list(self.query(Input))
+        if any(c.disabled for c in campos):
+            return
+        if evento.input is not campos[-1]:
+            campos[campos.index(evento.input) + 1].focus()
+            return
+        dia, q, preco = self.campos()
+        if isinstance(dia, str):
+            return self.avisar(dia, "data")
+        if dia is None and self.tipo == "venda":
+            return self.avisar("A venda precisa da data, para apurar o preço médio do dia.", "data")
+        if q is None:
+            return self.avisar("Quantidade inválida. Exemplos: 100 ou 0,5", "qtd")
+        if preco is None:
+            return self.avisar("Preço inválido. Exemplo: 38,50", "preco")
+        dia = dia.isoformat() if dia else None
+        if self.ativo:
+            novo = Posicao(self.ativo, q, preco, dia, self.tipo)
+            if sem_saldo := fontes.apurar(self.outros + [novo]).sem_saldo:
+                return self.avisar(falta_saldo(sem_saldo), "data" if self.tipo == "compra" else "qtd")
+            self.dismiss((novo, None))
+            return
+        for c in campos:
+            c.disabled = True
+        self.query_one("#aviso", Static).update(Text(f"Conferindo no {YAHOO}…", FRACO))
+        self.conferir(self.query_one("#codigo", Input).value, q, preco, dia)
+
+    @work(thread=True, exclusive=True)
+    def conferir(self, codigo: str, q: float, preco: float, dia: str | None) -> None:
+        self.app.call_from_thread(self.respondeu, fontes.procurar(codigo), q, preco, dia)
+
+    def respondeu(self, achado, q: float, preco: float, dia: str | None) -> None:
+        if not self.is_current:  # a pessoa cancelou enquanto o Yahoo respondia
+            return
+        if isinstance(achado, str):
+            for c in self.query(Input):
+                c.disabled = False
+            self.avisar(achado, "codigo")
+        else:
+            self.dismiss((Posicao(achado[0], q, preco, dia), achado[1]))
+
+
+class Evolucao(Widget):
+    """Valor da carteira e total investido, em reais, desde a primeira compra."""
+
+    pontos: list = []
+    aviso = ""
+
+    def mostrar(self, pontos: list, aviso: str) -> None:
+        self.pontos, self.aviso = pontos, aviso
+        self.refresh()
+
+    def colunas(self, total: int) -> tuple[list[float], list[float]]:
+        """Reparte o tempo pela largura. O valor vai em linha; o investido, em degraus."""
+        dias = [datetime.fromisoformat(d).toordinal() for d, _, _ in self.pontos]
+        valores, investidos, i = [], [], 0
+        for x in range(total):
+            t = dias[0] + (dias[-1] - dias[0]) * x / (total - 1)
+            while i < len(dias) - 2 and dias[i + 1] <= t:
+                i += 1
+            (_, v0, c0), (_, v1, c1) = self.pontos[i], self.pontos[i + 1]
+            parte = (t - dias[i]) / (dias[i + 1] - dias[i])
+            valores.append(v0 + (v1 - v0) * parte)
+            investidos.append(c1 if t >= dias[i + 1] else c0)
+        return valores, investidos
+
+    def render(self) -> Text:
+        largura, altura = self.size
+        if len(self.pontos) < 2:
+            return Text(self.aviso, FRACO)
+        _, valor, investido = self.pontos[-1]
+        t = Text(no_wrap=True, overflow="crop")
+        t.append("━ Valor ", DESTAQUE).append(f"R$ {num(valor)}", "bold")
+        t.append("    ━ Investido ", AZUL).append(f"R$ {num(investido)}", "bold")
+        linhas = altura - 2
+        todos = [v for p in self.pontos for v in p[1:]]
+        menor, maior = min(todos), max(todos)
+        eixo = max(len(num(maior, 0)), len(num(menor, 0))) + 1
+        util = largura - eixo
+        if linhas < 2 or util < 10:
+            return t
+        valores, investidos = self.colunas(util * 2)
+        frente = linha_braille(valores, util, linhas, (menor, maior))
+        fundo = linha_braille(investidos, util, linhas, (menor, maior))
+        marcas = {0: maior, linhas - 1: menor}
+        if linhas >= 5:
+            marcas[linhas // 2] = maior - (maior - menor) * (linhas // 2) / (linhas - 1)
+        for y in range(linhas):
+            t.append(f"\n{num(marcas[y], 0) if y in marcas else '':>{eixo - 1}} ", FRACO)
+            for a, b in zip(frente[y], fundo[y]):  # na mesma célula, os pontos das duas com a cor do valor
+                if a != " " and b != " ":
+                    a = chr(ord(a) | ord(b))
+                t.append(a if a != " " else b, DESTAQUE if a != " " else AZUL)
+        inicio, fim = data_br(self.pontos[0][0]), data_br(self.pontos[-1][0])
+        t.append("\n" + " " * eixo + inicio + " " * max(util - len(inicio) - len(fim), 1) + fim, FRACO)
+        return t
+
+
+class Carteira(ModalScreen):
+    """Posição por ativo ou, com a tecla m, as compras e vendas uma a uma."""
+
+    BINDINGS = [
+        ("escape", "dismiss", "Voltar"),
+        ("a", "comprar", "Compra"),
+        ("v", "vender", "Venda"),
+        ("m", "alternar", "Posição / compras e vendas"),
+        ("e", "editar", "Editar"),
+        ("d", "apagar", "Apagar"),
+        ("r", "atualizar", "Atualizar"),
+        ("q", "app.quit", "Sair"),
+    ]
+    CSS = """
+    Carteira { background: #0b0d10; layout: vertical; }
+    Carteira DataTable { height: auto; min-height: 4; max-height: 40%; scrollbar-size: 1 1; }
+    Evolucao { height: 1fr; min-height: 8; border: round #2c323b; border-title-color: #ffb000; padding: 0 1; }
+    #total { height: auto; border: round #2c323b; border-title-color: #ffb000; border-subtitle-color: #8a8f98; padding: 0 1; }
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.apagando: str | None = None
+        self.detalhe = False  # False: uma linha por ativo; True: uma por compra ou venda
+        self.linhas: list[str] = []  # chave de cada linha: código do ativo ou índice do movimento
+
+    def compose(self) -> ComposeResult:
+        yield DataTable(cursor_type="row")
+        yield Static(id="total")
+        yield Evolucao()
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#total").border_title = "Total em reais"
+        self.query_one(Evolucao).border_title = "Evolução da carteira"
+        self.query_one(DataTable).focus()
+        self.app.buscar_historico()
+        self.desenhar()
+
+    def action_atualizar(self) -> None:
+        self.app.action_atualizar()
+        self.app.buscar_historico(tudo=True)
+
+    # --- o que está escolhido
+
+    def chave(self) -> str | None:
+        linha = self.query_one(DataTable).cursor_row
+        return self.linhas[linha] if 0 <= linha < len(self.linhas) else None
+
+    def codigo_escolhido(self) -> str | None:
+        chave = self.chave()
+        return self.app.carteira[int(chave)].ativo.codigo if chave is not None and self.detalhe else chave
+
+    def movimento_escolhido(self) -> int | None:
+        """Índice do movimento. Na posição, só se o ativo tiver um único; senão abre a lista."""
+        chave = self.chave()
+        if chave is None:
+            return None
+        if self.detalhe:
+            return int(chave)
+        do_ativo = [i for i, p in enumerate(self.app.carteira) if p.ativo.codigo == chave]
+        if len(do_ativo) == 1:
+            return do_ativo[0]
+        self.detalhe = True
+        self.desenhar(str(do_ativo[0]))
+        self.notify("Este ativo tem mais de um movimento. Escolha qual deles e tecle de novo.")
+        return None
+
+    def outros(self, codigo: str, menos: int | None = None) -> list[Posicao]:
+        return [p for i, p in enumerate(self.app.carteira) if p.ativo.codigo == codigo and i != menos]
+
+    def on_data_table_row_highlighted(self, evento: DataTable.RowHighlighted) -> None:
+        if evento.row_key.value != self.apagando:
+            self.apagando = None
+
+    def on_data_table_row_selected(self) -> None:  # Enter
+        self.action_editar()
+
+    # --- ações
+
+    def action_alternar(self) -> None:
+        codigo, self.detalhe = self.codigo_escolhido(), not self.detalhe
+        if self.detalhe:
+            codigo = next((str(i) for i, p in enumerate(self.app.carteira) if p.ativo.codigo == codigo), None)
+        self.desenhar(codigo)
+
+    def action_comprar(self) -> None:
+        sugestao = self.codigo_escolhido() or self.app.escolhida.codigo
+        self.app.push_screen(Movimento("compra", codigo=sugestao.removesuffix(".SA")), self.gravar)
+
+    def action_vender(self) -> None:
+        codigo = self.codigo_escolhido()
+        if codigo is None:
+            self.notify("Adicione a compra antes de registrar a venda.", severity="warning")
+            return
+        movs = self.outros(codigo)
+        if not fontes.apurar(movs).quantidade:
+            self.notify(f"Você não tem mais {movs[0].ativo.curto} para vender.", severity="warning")
+            return
+        self.app.push_screen(Movimento("venda", ativo=movs[0].ativo, outros=movs), self.gravar)
+
+    def action_editar(self) -> None:
+        onde = self.movimento_escolhido()
+        if onde is not None:
+            p = self.app.carteira[onde]
+            self.app.push_screen(Movimento(p.tipo, pronto=p, outros=self.outros(p.ativo.codigo, onde)),
+                                 lambda resposta: self.gravar(resposta, onde))
+
+    def gravar(self, resposta, onde: int | None = None) -> None:
+        if not resposta:
+            return
+        novo, dado = resposta
+        posicoes = self.app.carteira
+        if dado:
+            self.app.cotacoes[novo.ativo.codigo] = dado
+        if onde is None:
+            posicoes.append(novo)
+        else:
+            posicoes[onde] = novo
+        self.app.guardar_carteira()
+        self.app.buscar_historico()
+        indice = next(i for i, p in enumerate(posicoes) if p is novo)
+        self.desenhar(str(indice) if self.detalhe else novo.ativo.codigo)
+
+    def action_apagar(self) -> None:
+        onde = self.movimento_escolhido()
+        if onde is None:
+            return
+        p = self.app.carteira[onde]
+        if sem_saldo := fontes.apurar(self.outros(p.ativo.codigo, onde)).sem_saldo:
+            self.notify(f"A venda de {data_br(sem_saldo[0].data)} depende desta compra. Apague a venda antes.", severity="warning")
+            return
+        if self.apagando != self.chave():
+            self.apagando = self.chave()
+            quando_foi = f" de {data_br(p.data)}" if p.data else ""
+            self.notify(f"Tecle d de novo para apagar a {p.tipo} de {p.ativo.curto}{quando_foi}.", severity="warning")
+            return
+        self.apagando = None
+        del self.app.carteira[onde]
+        self.app.guardar_carteira()
+        self.desenhar()
+
+    # --- desenho
+
+    def desenhar(self, escolher: str | None = None) -> None:
+        """`escolher` é a chave da linha que deve ficar marcada; sem ela, mantém a atual."""
+        tabela = self.query_one(DataTable)
+        linha, escolher = tabela.cursor_row, escolher or self.chave()
+        tabela.clear(columns=True)
+        self.linhas = []
+        (self.linhas_movimentos if self.detalhe else self.linhas_posicao)(tabela)
+        if self.linhas:
+            linha = self.linhas.index(escolher) if escolher in self.linhas else min(max(linha, 0), len(self.linhas) - 1)
+            tabela.move_cursor(row=linha)
+        self.desenhar_total()
+        self.desenhar_evolucao()
+
+    def colunas(self, tabela: DataTable, texto: str, numeros: str, fim: str = "") -> None:
+        # sem largura fixa: um número grande alarga a coluna em vez de ser cortado
+        for titulo in texto.split("|"):
+            tabela.add_column(titulo)
+        for titulo in numeros.split("|"):
+            tabela.add_column(Text(titulo, justify="right"))
+        if fim:
+            tabela.add_column(fim)
+
+    def linhas_posicao(self, tabela: DataTable) -> None:
+        tabela.border_title = "Minha carteira · posição por ativo"
+        tabela.border_subtitle = "guardada só neste computador"
+        self.colunas(tabela, "Código|Desde", "Quantidade|Preço médio|Preço|Valor hoje|Resultado|%", "Dado de")
+        for codigo, movs in fontes.por_ativo(self.app.carteira).items():
+            a, ativo = fontes.apurar(movs), movs[0].ativo
+            if not a.quantidade and not a.sem_saldo:
+                continue  # todo vendido: aparece só nos movimentos e no total
+            u, d = ativo.unidade, self.app.cotacoes.get(codigo) or Dado(YAHOO)
+            datas = [p.data for p in movs if p.tipo == "compra"]
+            celulas = [Text(codigo.removesuffix(".SA"), f"bold {DESTAQUE}"),
+                       Text("sem data", AVISO) if None in datas or not datas else Text(data_br(min(datas)))]
+            if a.sem_saldo:
+                celulas += [Text("venda maior que o saldo", AVISO)] + [Text("—", FRACO, justify="right")] * 5
+            else:
+                celulas += [Text(quantidade(a.quantidade), justify="right"), Text(dinheiro(a.medio, u), justify="right")]
+                if d.valor is None:
+                    celulas += [Text("—", FRACO, justify="right")] * 4
+                else:
+                    valor = a.quantidade * d.valor
+                    lucro = round(valor, 2) - round(a.custo, 2)
+                    celulas += [Text(dinheiro(d.valor, u), justify="right"), Text(dinheiro(valor, u), justify="right"),
+                                resultado(lucro, com_sinal(lucro, u)), pct_texto((valor / a.custo - 1) * 100)]
+            if d.erro:
+                celulas.append(Text(f"⚠ {quando(d.quando).split()[0]}" if d.quando else "⚠ sem dado", AVISO))
+            else:
+                celulas.append(Text(quando(d.quando) if d.quando else "buscando…", FRACO))
+            tabela.add_row(*celulas, key=codigo)
+            self.linhas.append(codigo)
+
+    def linhas_movimentos(self, tabela: DataTable) -> None:
+        tabela.border_title = "Minha carteira · compras e vendas"
+        tabela.border_subtitle = "resultado da venda: preço recebido menos o preço médio das compras até o dia"
+        self.colunas(tabela, "Código|Tipo|Data", "Quantidade|Preço|Total|Preço médio|Resultado|%")
+        posicoes = self.app.carteira
+        for movs in fontes.por_ativo(posicoes).values():
+            feitas = {id(v.mov): v for v in fontes.apurar(movs).vendas}
+            for p in sorted(movs, key=lambda p: (p.data or "", p.tipo == "venda")):
+                u, v = p.ativo.unidade, feitas.get(id(p))
+                celulas = [Text(p.ativo.codigo.removesuffix(".SA"), f"bold {DESTAQUE}"), Text(p.tipo.capitalize(), AZUL if p.tipo == "venda" else ""),
+                           Text(data_br(p.data)) if p.data else Text("sem data", AVISO),
+                           Text(quantidade(p.quantidade), justify="right"), Text(dinheiro(p.preco_medio, u), justify="right"),
+                           Text(dinheiro(p.custo, u), justify="right")]
+                if v:
+                    celulas += [Text(dinheiro(v.medio, u), justify="right"), resultado(v.resultado, com_sinal(v.resultado, u)),
+                                pct_texto((p.preco_medio / v.medio - 1) * 100)]
+                else:
+                    celulas += [Text("")] * 3
+                chave = str(next(i for i, x in enumerate(posicoes) if x is p))
+                tabela.add_row(*celulas, key=chave)
+                self.linhas.append(chave)
+
+    def desenhar_total(self) -> None:
+        caixa, posicoes = self.query_one("#total", Static), self.app.carteira
+        if not posicoes:
+            caixa.border_subtitle = ""
+            caixa.update(Text("Sua carteira está vazia. Tecle a para adicionar uma compra, com data, quantidade e preço.\n"
+                              "Os dados ficam só neste computador.", FRACO))
+            return
+        cotacoes, ptax = self.app.cotacoes, self.app.ptax
+        total = fontes.somar(posicoes, cotacoes, self.app.serie_dolar())
+        com_saldo = {c for c, movs in fontes.por_ativo(posicoes).items() if fontes.apurar(movs).quantidade}
+        t = Text()
+        if total.contadas:
+            lucro = round(total.valor, 2) - round(total.custo, 2)  # fecha com os números da tela
+            t.append("Valor hoje  ", FRACO).append(f"R$ {num(total.valor)}", "bold")
+            t.append("     Investido  ", FRACO).append(f"R$ {num(total.custo)}", "bold")
+            t.append("     Resultado  ", FRACO)
+            pct = f" ({pct_texto(lucro / total.custo * 100).plain})" if total.custo else ""
+            t.append_text(resultado(lucro, em_reais(lucro) + pct))
+            if total.vendas:
+                realizado = round(total.realizado, 2)
+                t.append("\nJá vendido  ", FRACO).append(f"R$ {num(total.vendido)}", "bold")
+                t.append("     Resultado das vendas  ", FRACO).append_text(resultado(realizado, em_reais(realizado)))
+                t.append("     Somando tudo  ", FRACO).append_text(resultado(lucro + realizado, em_reais(lucro + realizado)))
+        else:
+            t.append("Ainda não dá para somar.", AVISO)
+        if total.em_dolar:
+            t.append(f"\nDólar: {PTAX} de venda, o do dia em cada compra e venda e o de {quando(ptax.quando, ano=True)} (R$ {num(ptax.valor, 4)}) no valor.", FRACO)
+            if ptax.erro:
+                t.append(f"\n⚠ {PTAX} falhou. Usei o último dólar recebido.", AVISO)
+        if total.dolar_de_hoje:
+            t.append(f"\n⚠ Sem o câmbio da compra: {', '.join(dict.fromkeys(total.dolar_de_hoje))}. O investido usa o dólar de hoje.", AVISO)
+        if total.fora:
+            t.append("\n⚠ Fora do total: " + ", ".join(f"{c} ({m})" for c, m in dict.fromkeys(total.fora)), AVISO)
+        velhas = list(dict.fromkeys(p.ativo.curto for p in posicoes if p.ativo.codigo in com_saldo and (d := cotacoes.get(p.ativo.codigo)) and d.erro and d.valor is not None))
+        if velhas:
+            t.append(f"\n⚠ {YAHOO} não respondeu para {', '.join(velhas)}. Usei o último preço recebido.", AVISO)
+        for codigo, curto, dia, fator in self.app.desdobramentos():
+            t.append(f"\n⚠ {curto} teve desdobramento ou grupamento em {data_br(dia)} (cada ação virou {quantidade(fator)}), depois da compra. "
+                     "Confira se a quantidade e o preço já estão ajustados.", AVISO)
+        t.append("\nNão entram dividendos, taxas nem impostos.", FRACO)
+        caixa.update(t)
+        datas = [d.quando for p in posicoes if p.ativo.codigo in com_saldo and (d := cotacoes.get(p.ativo.codigo)) and d.quando]
+        # a mais antiga: o total é tão atual quanto o seu preço mais velho
+        caixa.border_subtitle = f"{YAHOO} · preços a partir de {quando(min(datas), ano=True)}" if datas else YAHOO
+
+    def desenhar_evolucao(self) -> None:
+        app, quadro = self.app, self.query_one(Evolucao)
+        pontos, fora = fontes.evolucao(app.carteira, {p.ativo.codigo: app.serie(p.ativo.codigo) for p in app.carteira}, app.serie_dolar())
+        falhas = list(dict.fromkeys(d.fonte for c, d in app.historicos.items()
+                                    if d.erro and (c == "ptax" or c in {p.ativo.codigo for p in app.carteira})))
+        com_data = [p for p in app.carteira if p.data]
+        if not app.carteira:
+            aviso = "O gráfico aparece quando você adicionar uma compra com data."
+        elif not com_data:
+            aviso = "Falta a data das compras. Escolha uma linha e tecle e para preencher."
+        elif app.buscando_historico and not pontos:
+            aviso = "Buscando o histórico desde a primeira compra…"
+        elif len(pontos) == 1:
+            aviso = "A primeira compra é de hoje. O gráfico começa no próximo pregão."
+        else:
+            aviso = "Não consegui montar o gráfico com os dados que chegaram."
+        quadro.mostrar(pontos, aviso)
+        if app.buscando_historico:
+            legenda, cor = "buscando histórico…", FRACO
+        elif falhas or fora:
+            partes = [f"{' e '.join(falhas)}: sem resposta" + (f", dados até {data_br(pontos[-1][0])}" if pontos else "")] if falhas else []
+            if fora:
+                partes.append("fora do gráfico: " + ", ".join(f"{c} ({m})" for c, m in dict.fromkeys(fora)))
+            legenda, cor = "⚠ " + " · ".join(partes), AVISO
+        else:
+            dolar = f" e {PTAX}" if any(p.ativo.unidade == "US$" for p in app.carteira) else ""
+            legenda, cor = (f"{YAHOO}{dolar} · até {data_br(pontos[-1][0])}" if pontos else ""), FRACO
+        quadro.border_subtitle = legenda
+        quadro.styles.border_subtitle_color = cor
+
+
 # ------------------------------------------------------------------------ tela
 
 
@@ -357,6 +870,7 @@ class Terminal(App):
     BINDINGS = [
         ("a", "adicionar", "Adicionar ativo"),
         ("d", "remover", "Remover o escolhido"),
+        ("c", "carteira", "Minha carteira"),
         ("n", "noticias", "Notícias"),
         ("r", "atualizar", "Atualizar agora"),
         ("q", "quit", "Sair"),
@@ -386,11 +900,15 @@ class Terminal(App):
     def __init__(self) -> None:
         super().__init__()
         self.acoes = fontes.carregar_ativos()
+        self.carteira, self.aviso_carteira = fontes.carregar_carteira()
         # Abre já com o último dado guardado, marcado como tal, até a fonte responder.
-        self.cotacoes = {a.codigo: fontes.guardado(f"yahoo:{a.codigo}", YAHOO) for a in INDICES + self.acoes}
+        self.cotacoes = {a.codigo: fontes.guardado(f"yahoo:{a.codigo}", YAHOO) for a in self.a_buscar()}
         self.sgs = {c: fontes.guardado(f"sgs:{c}", SGS) for c in SERIES}
         self.ptax = fontes.guardado("ptax", PTAX)
         self.focus_bc = fontes.guardado(f"focus:{fontes.hoje().year + 1}", FOCUS)
+        self.historicos: dict[str, Dado] = {}  # código ou "ptax" -> série longa, só da carteira
+        self.desde: dict[str, tuple] = {}  # código -> (primeira compra, dia em que buscou)
+        self.buscando_historico = False
         self.pendentes: set[str] = set()
         self.chegou: dict[str, datetime] = {}  # fonte -> última resposta boa nesta sessão
         self.escolhida = self.acoes[0]
@@ -422,11 +940,90 @@ class Terminal(App):
         tabela.focus()
         self.buscar_yahoo()
         self.buscar_bcb()
+        if self.aviso_carteira:
+            self.notify(self.aviso_carteira, severity="warning", timeout=30)
         self.set_interval(60, self.buscar_yahoo)
         self.set_interval(60, self.repetir_falhas)
         self.set_interval(30 * 60, self.buscar_bcb)
 
     # --- lista de ativos
+
+    def a_buscar(self) -> list[Ativo]:
+        """Tudo que precisa de cotação, sem repetir: índices, lista e carteira."""
+        todos = INDICES + self.acoes + [p.ativo for p in self.carteira]
+        return list({a.codigo: a for a in todos}.values())
+
+    def serie(self, codigo: str) -> list:
+        return fontes.juntar(self.historicos.get(codigo), self.cotacoes.get(codigo))
+
+    def desdobramentos(self) -> list[tuple]:
+        """(código, nome curto, dia, fator) dos que vieram depois de alguma compra."""
+        achados = {}
+        for p in self.carteira:
+            if p.tipo == "venda":
+                continue
+            for dado in (self.historicos.get(p.ativo.codigo), self.cotacoes.get(p.ativo.codigo)):
+                for dia, fator in (dado.extra.get("desdobramentos") or []) if dado else []:
+                    antes = [m for m in self.carteira if m.ativo.codigo == p.ativo.codigo and (m.data or "") < dia]
+                    if p.data and p.data < dia and fontes.apurar(antes).quantidade:
+                        achados[p.ativo.codigo, dia] = (p.ativo.codigo, p.ativo.curto, dia, fator)
+        return list(achados.values())
+
+    def serie_dolar(self) -> list:
+        return fontes.juntar(self.historicos.get("ptax"), self.ptax)
+
+    def buscar_historico(self, tudo: bool = False) -> None:
+        """Busca só o que falta: compra mais antiga que a série, dia virado ou falha."""
+        if self.buscando_historico:
+            return
+        precisa: dict[str, str] = {}
+        for p in self.carteira:
+            if p.data:
+                for chave in (p.ativo.codigo, *(["ptax"] if p.ativo.unidade == "US$" else [])):
+                    precisa[chave] = min(precisa.get(chave, p.data), p.data)
+        hoje, falta = fontes.hoje().isoformat(), {}
+        for chave, desde in precisa.items():
+            curta = self.ptax if chave == "ptax" else self.cotacoes.get(chave)
+            if curta and curta.pontos and curta.pontos[0][0] <= desde:
+                self.historicos.pop(chave, None)  # a série da tela principal já cobre
+                self.desde.pop(chave, None)
+                continue
+            antes = self.desde.get(chave)
+            if tudo or not antes or antes[0] > desde or antes[1] != hoje or self.historicos[chave].erro:
+                falta[chave] = desde
+        if falta:
+            self.buscando_historico = True
+            self._historico(falta, hoje)
+
+    @work(thread=True, group="historico")
+    def _historico(self, falta: dict[str, str], hoje: str) -> None:
+        def um(par):
+            chave, desde = par
+            return chave, desde, fontes.historico_ptax(desde) if chave == "ptax" else fontes.historico(chave, desde)
+
+        with ThreadPoolExecutor(4) as fila:
+            novos = list(fila.map(um, falta.items()))
+        self.call_from_thread(self.chegou_historico, novos, hoje)
+
+    def chegou_historico(self, novos: list, hoje: str) -> None:
+        self.buscando_historico = False
+        for chave, desde, dado in novos:
+            self.historicos[chave], self.desde[chave] = dado, (desde, hoje)
+        self.redesenhar_carteira()
+        if any(not d.erro for _, _, d in novos):
+            self.buscar_historico()  # uma compra pode ter entrado durante a busca
+
+    def redesenhar_carteira(self) -> None:
+        for tela in self.screen_stack:
+            if isinstance(tela, Carteira):
+                tela.desenhar()
+
+    def action_carteira(self) -> None:
+        self.push_screen(Carteira())
+
+    def guardar_carteira(self) -> None:
+        if not fontes.guardar_carteira(self.carteira):
+            self.notify("Não consegui gravar a carteira. A mudança vale só até fechar.", severity="error", timeout=15)
 
     def action_noticias(self) -> None:
         self.push_screen(Noticias(list(self.acoes)))
@@ -484,7 +1081,7 @@ class Terminal(App):
     @work(thread=True, group="yahoo")
     def _yahoo(self) -> None:
         with ThreadPoolExecutor(4) as fila:
-            ativos = INDICES + self.acoes
+            ativos = self.a_buscar()
             for a, dado in zip(ativos, fila.map(lambda a: fontes.cotacao(a.codigo), ativos)):
                 self.cotacoes[a.codigo] = dado
         self.call_from_thread(self.terminou, YAHOO)
@@ -518,6 +1115,9 @@ class Terminal(App):
         if any(not d.erro for d in self.dados_de(fonte)):
             self.chegou[fonte] = datetime.now(SP)
         self.desenhar()
+        self.redesenhar_carteira()
+        if fonte == YAHOO and any(isinstance(tela, Carteira) for tela in self.screen_stack):
+            self.buscar_historico()
 
     def dados_de(self, fonte: str) -> list[Dado]:
         return {YAHOO: [self.cotacoes[a.codigo] for a in INDICES + self.acoes], SGS: list(self.sgs.values()),

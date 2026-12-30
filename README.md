@@ -1,6 +1,6 @@
 # Terminal Brasil
 
-![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) ![Windows, Mac and Linux](https://img.shields.io/badge/Windows%20%7C%20Mac%20%7C%20Linux-555555) ![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-D97757)
+[![Data sources](https://github.com/angeliedu/terminal-brasil/actions/workflows/fontes.yml/badge.svg)](https://github.com/angeliedu/terminal-brasil/actions/workflows/fontes.yml) ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) ![Windows, Mac and Linux](https://img.shields.io/badge/Windows%20%7C%20Mac%20%7C%20Linux-555555) ![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-D97757)
 
 **English** | [Português](README.pt-BR.md)
 
@@ -21,8 +21,21 @@ I am an accountant who likes technology. I wanted to see the Brazilian market on
 - **Selected asset:** chart of the last 6 months.
 - **Brazil (Brasil):** Selic, IPCA, the PTAX dollar rate and what the market expects for next year, according to the Focus survey.
 - **News (Notícias):** headlines on a separate screen, with a filter for the assets on your list. The headlines are in Portuguese.
+- **My portfolio (Minha carteira):** your purchases and sales, with the position in each asset, the result and a chart of its growth.
 
 ![News screen](terminal-brasil/imagens/noticias.png)
+
+## My portfolio
+
+![Portfolio screen, with sample positions](terminal-brasil/imagens/carteira.png)
+
+The figures in the image are samples. On the portfolio screen, `a` records a purchase, `v` records a sale, `m` switches between positions and the list of purchases and sales, `e` edits, `d` twice deletes, and `Esc` goes back.
+
+- **Your data stays on your computer**, in the `carteira.json` file, outside the project folder: in `%LOCALAPPDATA%\terminal-br` on Windows and `~/.cache/terminal-br` on Mac and Linux.
+- **The chart compares the portfolio's value with the total invested.** Purchases without a date count in the total but not in the chart.
+- **Totals are in Brazilian reais.** For assets in US dollars, each purchase and sale uses the PTAX selling rate of its own date.
+- **The result of a sale uses the average cost** of the purchases up to that day.
+- **Not included:** dividends, fees and taxes. The result is for tracking the portfolio, not for calculating income tax.
 
 ## Glossary
 
@@ -58,6 +71,7 @@ The first run installs the libraries in a `.venv` folder inside the project. Aft
 | `a` | Adds an asset, by its B3 ticker (`ABEV3`) or Yahoo ticker (`AAPL`, `ETH-USD`) |
 | `d` | Removes the selected asset |
 | `n` | Opens the news |
+| `c` | Opens your portfolio |
 | `r` | Refreshes now |
 | `q` | Quits |
 
@@ -74,6 +88,8 @@ On the news screen, `Enter` opens the story in your browser, `f` shows only stor
 The interface is built with [Textual](https://github.com/Textualize/textual).
 
 **No number is made up.** If a source does not respond, the screen says which one and shows the last data received, with its date. Quotes refresh every minute and Central Bank data every 30 minutes.
+
+**A daily test checks the sources.** Once a day, GitHub checks whether Yahoo, the Central Bank and the news sites still deliver recent data. The badge at the top of this page shows the latest result, and the details are in the [Actions](https://github.com/angeliedu/terminal-brasil/actions/workflows/fontes.yml) tab.
 
 ## Limitations
 

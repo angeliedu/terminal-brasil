@@ -1,6 +1,6 @@
 # Terminal Brasil
 
-![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) ![Windows, Mac e Linux](https://img.shields.io/badge/Windows%20%7C%20Mac%20%7C%20Linux-555555) ![Feito com Claude Code](https://img.shields.io/badge/Feito%20com-Claude%20Code-D97757)
+[![Fontes de dados](https://github.com/angeliedu/terminal-brasil/actions/workflows/fontes.yml/badge.svg)](https://github.com/angeliedu/terminal-brasil/actions/workflows/fontes.yml) ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) ![Windows, Mac e Linux](https://img.shields.io/badge/Windows%20%7C%20Mac%20%7C%20Linux-555555) ![Feito com Claude Code](https://img.shields.io/badge/Feito%20com-Claude%20Code-D97757)
 
 [English](README.md) | **Português**
 
@@ -19,8 +19,21 @@ Sou contador e gosto de tecnologia. Queria ver o mercado brasileiro em uma tela 
 - **Ativo escolhido:** gráfico dos últimos 6 meses.
 - **Brasil:** Selic, IPCA, dólar PTAX e o que o mercado espera para o ano que vem, segundo o Focus.
 - **Notícias:** manchetes em uma tela separada, com filtro para os ativos da sua lista.
+- **Minha carteira:** suas compras e vendas, com a posição de cada ativo, o resultado e um gráfico da evolução.
 
 ![Tela de notícias](terminal-brasil/imagens/noticias.png)
+
+## Minha carteira
+
+![Tela da carteira, com posições de exemplo](terminal-brasil/imagens/carteira.png)
+
+Os valores da imagem são de exemplo. Na carteira, `a` registra uma compra, `v` registra uma venda, `m` alterna entre a posição e a lista de compras e vendas, `e` edita, `d` duas vezes apaga e `Esc` volta.
+
+- **Seus dados ficam no seu computador**, no arquivo `carteira.json`, fora da pasta do projeto: em `%LOCALAPPDATA%\terminal-br` no Windows e em `~/.cache/terminal-br` no Mac e Linux.
+- **O gráfico compara o valor da carteira com o total investido.** Compras sem data entram no total, mas não no gráfico.
+- **O total é em reais.** Em ativos em dólar, cada compra e venda usa o PTAX de venda do dia dela.
+- **O resultado da venda usa o preço médio** das compras até aquele dia.
+- **Não entram** dividendos, taxas nem impostos. O resultado serve para acompanhar a carteira, não para apurar imposto de renda.
 
 ## Como rodar
 
@@ -45,6 +58,7 @@ Na primeira vez ele instala as bibliotecas em uma pasta `.venv`, dentro do proje
 | `a` | Adiciona um ativo, pelo código da B3 (`ABEV3`) ou do Yahoo (`AAPL`, `ETH-USD`) |
 | `d` | Remove o ativo escolhido |
 | `n` | Abre as notícias |
+| `c` | Abre a sua carteira |
 | `r` | Atualiza agora |
 | `q` | Sai |
 
@@ -61,6 +75,8 @@ Nas notícias, `Enter` abre a matéria no navegador, `f` mostra só as que citam
 A tela é feita com o [Textual](https://github.com/Textualize/textual).
 
 **Nenhum número é inventado.** Se uma fonte não responde, a tela diz qual foi e mostra o último dado recebido, com a data dele. As cotações se atualizam a cada minuto e os dados do Banco Central, a cada 30 minutos.
+
+**Um teste diário confere as fontes.** Uma vez por dia, o GitHub verifica se o Yahoo, o Banco Central e os jornais ainda entregam dados recentes. O selo no topo desta página mostra o último resultado, e os detalhes ficam na aba [Actions](https://github.com/angeliedu/terminal-brasil/actions/workflows/fontes.yml).
 
 ## Limitações
 

@@ -7,10 +7,14 @@ Precisa do Python 3.11 ou mais novo (https://www.python.org/downloads/).
 Na primeira vez ele instala as bibliotecas numa pasta .venv aqui dentro.
 
 Setas: troca de ativo    a: adiciona ativo    d: remove o escolhido
-n: notícias             r: atualiza agora    q: sai
+c: minha carteira       n: notícias           r: atualiza agora    q: sai
 
 Para adicionar, use o código da B3 (ABEV3, KNRI11) ou o do Yahoo (AAPL, ETH-USD).
 A lista fica guardada para a próxima vez.
+
+Na carteira: a registra compra, v registra venda, m alterna entre a posição e a
+lista de compras e vendas, e edita, d duas vezes apaga, Esc volta. O resultado da
+venda usa o preço médio das compras. Os dados ficam só neste computador.
 
 Nas notícias: setas escolhem, Enter abre no navegador, f mostra só as dos seus
 ativos, Esc volta.

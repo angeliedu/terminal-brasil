@@ -7,6 +7,7 @@ entregou (guardado em disco), com o erro ao lado, ou nada.
 
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import os
@@ -102,31 +103,31 @@ class Dado:
 # --------------------------------------------------------------- último dado bom
 
 
-def _arquivo_cache() -> Path:
+def _arquivo_cache(chave: str = "") -> Path:
     pasta = os.environ.get("TERMINAL_BR_CACHE")
     if not pasta:
         pasta = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "terminal-br"
-    return Path(pasta) / "ultimo_dado.json"
+    # o histórico longo fica à parte, para não ser regravado a cada minuto
+    return Path(pasta) / ("historico.json" if chave.startswith("hist:") else "ultimo_dado.json")
 
 
 _trava = threading.Lock()
-_memoria: dict[str, dict] | None = None
+_memoria: dict[Path, dict[str, dict]] = {}
 
 
-def _carregar() -> dict[str, dict]:
-    global _memoria
-    if _memoria is None:
+def _carregar(arquivo: Path) -> dict[str, dict]:
+    if arquivo not in _memoria:
         try:
-            _memoria = json.loads(_arquivo_cache().read_text(encoding="utf-8"))
+            _memoria[arquivo] = json.loads(arquivo.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            _memoria = {}
-    return _memoria
+            _memoria[arquivo] = {}
+    return _memoria[arquivo]
 
 
 def guardado(chave: str, fonte: str) -> Dado:
     """Último dado que a fonte entregou, ou um Dado vazio."""
     with _trava:
-        bruto = _carregar().get(chave)
+        bruto = _carregar(_arquivo_cache(chave)).get(chave)
     try:
         return Dado(**{**bruto, "fonte": fonte, "erro": None}) if bruto else Dado(fonte)
     except TypeError:  # arquivo de uma versão antiga
@@ -135,10 +136,10 @@ def guardado(chave: str, fonte: str) -> Dado:
 
 def _guardar(chave: str, dado: Dado) -> None:
     with _trava:
-        memoria = _carregar()
+        arquivo = _arquivo_cache(chave)
+        memoria = _carregar(arquivo)
         memoria[chave] = asdict(dado)
         try:
-            arquivo = _arquivo_cache()
             arquivo.parent.mkdir(parents=True, exist_ok=True)
             tmp = arquivo.with_suffix(".tmp")
             tmp.write_text(json.dumps(memoria, ensure_ascii=False), encoding="utf-8")
@@ -193,13 +194,20 @@ def _buscar(chave: str, fonte: str, funcao) -> Dado:
 # ------------------------------------------------------------------------ Yahoo
 
 
+def _desdobramentos(tabela) -> list:
+    """[[dia, fator]]: 2 quando 1 ação virou 2, 0,1 quando 10 viraram 1."""
+    if "Stock Splits" not in tabela:
+        return []
+    return [[d.date().isoformat(), float(v)] for d, v in tabela["Stock Splits"].items() if v and v == v]
+
+
 def cotacao(codigo: str) -> Dado:
     def buscar() -> Dado:
         import yfinance as yf
 
         papel = yf.Ticker(codigo)
         tabela = papel.history(
-            period="6mo", interval="1d", auto_adjust=False, actions=False,
+            period="6mo", interval="1d", auto_adjust=False, actions=True,
             timeout=TIMEOUT, raise_errors=True,
         )
         fechamentos = tabela["Close"].dropna()
@@ -224,6 +232,7 @@ def cotacao(codigo: str) -> Dado:
                 variacao = meta.get("regularMarketChangePercent")
                 quando = hora.astimezone(SP).isoformat(timespec="minutes")
         return Dado(YAHOO, pontos, quando, {"moeda": meta.get("currency"), "variacao": variacao,
+                     "desdobramentos": _desdobramentos(tabela),
                      "nome": meta.get("longName") or meta.get("shortName")})
 
     return _buscar(f"yahoo:{codigo}", YAHOO, buscar)
@@ -280,6 +289,309 @@ def procurar(texto: str) -> tuple[Ativo, Dado] | str:
     if dado.erro == NAO_EXISTE:
         return f"O Yahoo não tem cotação para {texto.strip().upper()}. Confira o código."
     return f"{YAHOO} não respondeu ({dado.erro}). Nada foi adicionado."
+
+
+# --------------------------------------------------------------------- carteira
+
+
+@dataclass
+class Posicao:
+    ativo: Ativo
+    quantidade: float
+    preco_medio: float  # na moeda do ativo
+    data: str | None = None  # dia da compra ou venda; compra antiga pode não ter
+    tipo: str = "compra"  # ou "venda"; aí preco_medio é o preço recebido
+
+    @property
+    def custo(self) -> float:
+        return self.quantidade * self.preco_medio
+
+
+def arquivo_carteira() -> Path:
+    """Fica na pasta de dados do usuário, fora da pasta do programa e do GitHub."""
+    return _arquivo_cache().with_name("carteira.json")
+
+
+def carregar_carteira() -> tuple[list[Posicao], str | None]:
+    """As posições e, se o arquivo estiver ilegível, um aviso. Ele nunca é apagado."""
+    arquivo = arquivo_carteira()
+    try:
+        bruto = json.loads(arquivo.read_text(encoding="utf-8"))
+        return [Posicao(Ativo(**p["ativo"]), float(p["quantidade"]), float(p["preco_medio"]),
+                        date.fromisoformat(p["data"]).isoformat() if p.get("data") else None,
+                        "venda" if p.get("tipo") == "venda" else "compra") for p in bruto], None
+    except FileNotFoundError:
+        return [], None
+    except OSError as erro:
+        return [], f"Não consegui ler a carteira ({type(erro).__name__})."
+    except (ValueError, TypeError, KeyError):
+        copia = arquivo.with_name(f"carteira-ilegivel-{datetime.now(SP):%Y%m%d-%H%M%S}.json")
+        try:
+            arquivo.replace(copia)
+        except OSError:
+            copia = arquivo
+        return [], f"O arquivo da carteira está ilegível. Guardei uma cópia em {copia}"
+
+
+def guardar_carteira(posicoes: list[Posicao]) -> bool:
+    try:
+        arquivo = arquivo_carteira()
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        tmp = arquivo.with_suffix(".tmp")
+        tmp.write_text(json.dumps([asdict(p) for p in posicoes], ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(arquivo)
+        return True
+    except OSError:
+        return False
+
+
+def ler_numero(texto: str) -> float | None:
+    """Número positivo no jeito brasileiro: 1.234,56 · 1.000 · 0,5. Aceita 42.13."""
+    t = texto.strip().removeprefix("R$").removeprefix("US$").strip()
+    if not re.fullmatch(r"\d+(?:[.,]\d+)*", t):
+        return None
+    if "," in t:
+        if not re.fullmatch(r"(?:\d+|\d{1,3}(?:\.\d{3})+),\d+", t):
+            return None
+        t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"[1-9]\d{0,2}(?:\.\d{3})+", t):
+        t = t.replace(".", "")  # ponto de milhar
+    elif t.count(".") > 1:
+        return None
+    valor = float(t)
+    return valor if 0 < valor < 1e15 else None
+
+
+def ler_data(texto: str) -> date | str:
+    """Data no jeito brasileiro (10/03/2026, 10/03/26 ou 10032026), ou o motivo da recusa."""
+    t = texto.strip()
+    for forma in (r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})", r"(\d{2})(\d{2})(\d{4})"):
+        if achado := re.fullmatch(forma, t):
+            dia, mes, ano = map(int, achado.groups())
+            try:
+                d = date(ano + 2000 if ano < 100 else ano, mes, dia)
+            except ValueError:
+                break
+            if d > hoje():
+                return "A data está no futuro."
+            if d < date(1994, 7, 1):
+                return "A data é anterior ao real (julho de 1994)."
+            return d
+    return "Data inválida. Exemplo: 10/03/2026"
+
+
+def historico(codigo: str, desde: str) -> Dado:
+    """Fechamentos diários desde um pouco antes da data, para cobrir feriados."""
+    def buscar() -> Dado:
+        import yfinance as yf
+
+        inicio = date.fromisoformat(desde) - timedelta(days=12)
+        tabela = yf.Ticker(codigo).history(
+            start=inicio.isoformat(), interval="1d", auto_adjust=False, actions=True,
+            timeout=TIMEOUT, raise_errors=True,
+        )
+        pontos = [[d.date().isoformat(), float(v)] for d, v in tabela["Close"].dropna().items()]
+        if not pontos:
+            raise SemDados("veio sem cotações")
+        return Dado(YAHOO, pontos, pontos[-1][0], {"desdobramentos": _desdobramentos(tabela)})
+
+    return _buscar(f"hist:{codigo}", YAHOO, buscar)
+
+
+def historico_ptax(desde: str) -> Dado:
+    def buscar() -> Dado:
+        from bcb import PTAX as ApiPTAX
+
+        inicio = date.fromisoformat(desde) - timedelta(days=12)
+        tabela = ApiPTAX().get_endpoint("CotacaoDolarPeriodo").get(
+            dataInicial=inicio.isoformat(), dataFinalCotacao=hoje().isoformat(), timeout=30,
+        )
+        if tabela.empty:
+            raise SemDados("veio sem cotações")
+        tabela = tabela.sort_values("dataHoraCotacao")
+        pontos = [[d.date().isoformat(), float(v)]
+                  for d, v in zip(tabela["dataHoraCotacao"], tabela["cotacaoVenda"])]
+        return Dado(PTAX, pontos, pontos[-1][0])
+
+    return _buscar("hist:ptax", PTAX, buscar)
+
+
+def em(serie: list, dia: str) -> float | None:
+    """Último valor da série até o dia, ou nada se ela começa depois."""
+    onde = bisect.bisect_right(serie, dia, key=lambda p: p[0])
+    return serie[onde - 1][1] if onde else None
+
+
+def juntar(*dados: Dado | None) -> list:
+    """Une séries da mesma coisa. No mesmo dia vale a última informada."""
+    return [list(p) for p in sorted({d: v for x in dados if x for d, v in x.pontos}.items())]
+
+
+@dataclass
+class Venda:
+    mov: Posicao
+    medio: float  # preço médio das compras na hora da venda, na moeda do ativo
+    resultado: float  # na moeda do ativo
+    recebido_reais: float
+    resultado_reais: float
+
+
+@dataclass
+class Apuracao:
+    """Situação de um ativo depois de todas as compras e vendas dele."""
+
+    quantidade: float = 0.0
+    custo: float = 0.0  # do que ainda está na carteira, na moeda do ativo
+    custo_reais: float = 0.0
+    vendas: list = field(default_factory=list)
+    caminho: dict = field(default_factory=dict)  # dia -> (quantidade, custo em reais)
+    sem_saldo: tuple | None = None  # (venda, quantidade que havia)
+
+    @property
+    def medio(self) -> float:
+        return self.custo / self.quantidade if self.quantidade else 0.0
+
+
+def apurar(movs: list[Posicao], taxa=lambda dia: 1.0) -> Apuracao:
+    """Preço médio ponderado: a venda baixa o custo pela média e não muda o preço médio.
+
+    `taxa(dia)` converte para reais. Compra sem data entra antes de todas; no mesmo
+    dia, as compras entram antes das vendas.
+    """
+    a = Apuracao()
+    for p in sorted(movs, key=lambda p: (p.data or "", p.tipo == "venda")):
+        if p.tipo == "venda":
+            if p.quantidade > a.quantidade + 1e-9:
+                a.sem_saldo = (p, a.quantidade)
+                return a
+            parte = p.quantidade / a.quantidade
+            medio, baixa_reais = a.medio, a.custo_reais * parte
+            recebido = p.custo * taxa(p.data)
+            a.vendas.append(Venda(p, medio, p.custo - medio * p.quantidade, recebido, recebido - baixa_reais))
+            a.quantidade -= p.quantidade
+            a.custo -= medio * p.quantidade
+            a.custo_reais -= baixa_reais
+            if a.quantidade < 1e-9:
+                a.quantidade = a.custo = a.custo_reais = 0.0
+        else:
+            a.quantidade += p.quantidade
+            a.custo += p.custo
+            a.custo_reais += p.custo * taxa(p.data)
+        a.caminho[p.data or ""] = (a.quantidade, a.custo_reais)
+    return a
+
+
+def por_ativo(posicoes: list[Posicao]) -> dict[str, list[Posicao]]:
+    grupos: dict[str, list[Posicao]] = {}
+    for p in posicoes:
+        grupos.setdefault(p.ativo.codigo, []).append(p)
+    return grupos
+
+
+@dataclass
+class Total:
+    """Soma em reais só do que dá para somar; o resto vai nomeado em `fora`."""
+
+    custo: float = 0.0  # do que ainda está na carteira
+    valor: float = 0.0
+    vendido: float = 0.0
+    realizado: float = 0.0  # resultado das vendas
+    vendas: int = 0
+    contadas: int = 0
+    em_dolar: bool = False
+    dolar_de_hoje: list = field(default_factory=list)  # custo convertido pelo dólar de hoje
+    fora: list = field(default_factory=list)  # [(código, motivo)]
+
+
+def somar(posicoes: list[Posicao], cotacoes: dict[str, Dado], dolar: list) -> Total:
+    """`dolar` é a série do PTAX. Compras e vendas usam o do dia delas; o valor, o último."""
+    total = Total()
+    for codigo, movs in por_ativo(posicoes).items():
+        ativo, dado = movs[0].ativo, cotacoes.get(codigo)
+        if ativo.unidade not in ("R$", "US$"):
+            total.fora.append((ativo.curto, f"em {ativo.unidade or 'moeda desconhecida'}"))
+            continue
+        em_dolar, faltou = ativo.unidade == "US$", []
+        if em_dolar and not dolar:
+            total.fora.append((ativo.curto, "sem dólar PTAX para converter"))
+            continue
+
+        def taxa(dia: str | None) -> float:
+            if not em_dolar:
+                return 1.0
+            do_dia = em(dolar, dia) if dia else None
+            if do_dia is None:
+                faltou.append(dia)
+                return dolar[-1][1]
+            return do_dia
+
+        a = apurar(movs, taxa)
+        if a.sem_saldo:
+            total.fora.append((ativo.curto, "venda maior que o saldo"))
+            continue
+        if a.quantidade and (dado is None or dado.valor is None):
+            total.fora.append((ativo.curto, "sem cotação"))
+            continue
+        total.custo += a.custo_reais
+        total.valor += a.quantidade * dado.valor * (dolar[-1][1] if em_dolar else 1) if a.quantidade else 0
+        total.vendido += sum(v.recebido_reais for v in a.vendas)
+        total.realizado += sum(v.resultado_reais for v in a.vendas)
+        total.vendas += len(a.vendas)
+        total.contadas += 1
+        total.em_dolar |= em_dolar
+        if faltou:
+            total.dolar_de_hoje.append(ativo.curto)
+    return total
+
+
+def evolucao(posicoes: list[Posicao], series: dict[str, list], dolar: list) -> tuple[list, list]:
+    """[[dia, valor, investido]] em reais desde a primeira compra, e o que ficou de fora.
+
+    O investido é o custo do que está na carteira em cada dia. Um movimento só conta
+    se houver preço (e dólar, se for o caso) no dia dele; senão ele sai das duas linhas.
+    """
+    contam, fora = [], []
+    for codigo, movs in por_ativo(posicoes).items():
+        ativo, serie = movs[0].ativo, series.get(codigo) or []
+        em_dolar = ativo.unidade == "US$"
+        bons, motivo = [], None
+        for p in movs:
+            if not p.data:
+                motivo = "sem data da compra"
+            elif ativo.unidade not in ("R$", "US$"):
+                motivo = f"em {ativo.unidade or 'moeda desconhecida'}"
+            elif em(serie, p.data) is None:
+                motivo = f"sem preço na data da {p.tipo}"
+            elif em_dolar and em(dolar, p.data) is None:
+                motivo = f"sem PTAX na data da {p.tipo}"
+            else:
+                bons.append(p)
+        if motivo:
+            fora.append((ativo.curto, motivo))
+            if any(p.tipo == "venda" for p in movs):
+                continue  # faltando uma compra, o saldo depois da venda sairia errado
+        if not bons:
+            continue
+        a = apurar(bons, (lambda dia: em(dolar, dia)) if em_dolar else (lambda dia: 1.0))
+        if a.sem_saldo:
+            fora.append((ativo.curto, "venda maior que o saldo"))
+            continue
+        contam.append((serie, em_dolar, [[d, v] for d, v in sorted(a.caminho.items())]))
+    if not contam:
+        return [], fora
+    comeco = min(caminho[0][0] for _, _, caminho in contam)
+    dias = {d for serie, _, _ in contam for d, _ in serie if d >= comeco} | {d for _, _, c in contam for d, _ in c}
+    pontos = []
+    for dia in sorted(dias):
+        valor = investido = 0.0
+        for serie, em_dolar, caminho in contam:
+            if situacao := em(caminho, dia):
+                quantidade, custo = situacao
+                if quantidade:
+                    valor += quantidade * em(serie, dia) * (em(dolar, dia) if em_dolar else 1)
+                    investido += custo
+        pontos.append([dia, valor, investido])
+    return pontos, fora
 
 
 # --------------------------------------------------------------------- notícias
