@@ -15,7 +15,7 @@ Sou contador e gosto de tecnologia. Queria ver o mercado brasileiro em uma tela 
 - **Ativo escolhido:** gráfico dos últimos 6 meses.
 - **Brasil:** Selic, IPCA, dólar PTAX e o que o mercado espera para o ano que vem, segundo o Focus.
 - **Minha carteira:** você informa suas compras e vendas, e a tela mostra a posição de cada ativo, o resultado e a evolução desde a primeira compra. Também mostra os dividendos por mês e por ano.
-- **Notícias:** manchetes em uma tela separada, com filtro para os ativos da sua lista.
+- **Notícias:** manchetes em uma tela separada, de cinco fontes, com filtros para os ativos da sua carteira e da sua lista.
 
 ![Tela de notícias](imagens/noticias.png)
 
@@ -46,7 +46,7 @@ Na primeira vez ele instala as bibliotecas em uma pasta `.venv`, dentro do proje
 | `r` | Atualiza agora |
 | `q` | Sai |
 
-Nas notícias, `Enter` abre a matéria no navegador, `f` mostra só as que citam os seus ativos e `Esc` volta.
+Nas notícias, `Enter` abre a matéria no navegador, `c` mostra só as que citam os ativos da sua carteira, `f` só as da sua lista e `Esc` volta. O Valor publica muito mais que os outros, então a lista geral mostra só as 15 últimas dele em cada dia; os filtros procuram em todas.
 
 ## Minha carteira
 
@@ -104,7 +104,7 @@ Na carteira, a tecla `p` abre os dividendos dos últimos 12 meses, mês a mês. 
 |---|---|
 | Selic, IPCA, dólar PTAX e Focus | Banco Central do Brasil, com a biblioteca [python-bcb](https://github.com/wilsonfreitas/python-bcb) |
 | Cotações | Yahoo Finance, com a biblioteca [yfinance](https://github.com/ranaroussi/yfinance) |
-| Notícias | RSS da [InfoMoney](https://www.infomoney.com.br/) e do [Money Times](https://www.moneytimes.com.br/) |
+| Notícias | RSS de [InfoMoney](https://www.infomoney.com.br/), [Money Times](https://www.moneytimes.com.br/), [Valor Econômico](https://valor.globo.com/financas/) (Finanças), [Brazil Journal](https://braziljournal.com/) e [NeoFeed](https://neofeed.com.br/) |
 
 A tela é feita com o [Textual](https://github.com/Textualize/textual).
 
@@ -114,6 +114,7 @@ A tela é feita com o [Textual](https://github.com/Textualize/textual).
 
 - As cotações podem chegar com atraso. Nos testes, as da B3 vieram cerca de 15 minutos atrasadas. A tela mostra o horário de cada uma.
 - O filtro de notícias procura o código ou o nome do ativo no título, então às vezes erra.
+- Parte das matérias do Valor só abre para assinantes.
 
 ## Aviso
 

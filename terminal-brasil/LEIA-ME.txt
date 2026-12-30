@@ -22,8 +22,8 @@ B3 (Excel), tecle i na carteira, confira o resumo e tecle g para gravar.
 Dividendos: na carteira, tecle p. m alterna entre mês e ano, i importa o relatório de
 proventos recebidos da B3 (Excel), f alterna entre o extrato e a estimativa do Yahoo.
 
-Nas notícias: setas escolhem, Enter abre no navegador, f mostra só as dos seus
-ativos, Esc volta.
+Nas notícias: setas escolhem, Enter abre no navegador, c mostra só as dos ativos da
+sua carteira, f só as da sua lista, Esc volta.
 
 As cotações se atualizam a cada 1 minuto e o Banco Central a cada 30 minutos.
 Quando uma fonte falha, o aviso aparece em amarelo com a data do último dado.

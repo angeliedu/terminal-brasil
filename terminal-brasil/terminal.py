@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -222,7 +223,8 @@ class Noticias(ModalScreen):
     BINDINGS = [
         ("escape", "dismiss", "Voltar"),
         ("enter", "abrir", "Abrir no navegador"),
-        ("f", "filtrar", "Só dos meus ativos / todas"),
+        ("c", "filtrar('carteira')", "Só da minha carteira"),
+        ("f", "filtrar('lista')", "Só da minha lista"),
         ("r", "atualizar", "Atualizar agora"),
         ("q", "app.quit", "Sair"),
     ]
@@ -230,16 +232,17 @@ class Noticias(ModalScreen):
     Noticias { background: #0b0d10; layout: vertical; }
     Noticias DataTable { height: 1fr; max-height: 100%; }
     #resumo { height: 8; border: round #2c323b; border-title-color: #ffb000; border-subtitle-color: #8a8f98; padding: 0 1; }
-    #jornais { height: 1; padding: 0 1; }
+    #jornais { height: auto; max-height: 6; padding: 0 1; }
     """
 
-    def __init__(self, ativos: list[Ativo]) -> None:
+    def __init__(self, lista: list[Ativo], carteira: list[Ativo]) -> None:
         super().__init__()
-        self.ativos = ativos
+        self.grupos = {"lista": lista, "carteira": carteira}
+        self.ativos = list({a.codigo: a for a in carteira + lista}.values())
         self.dados = {j: fontes.guardado(f"noticias:{j}", j) for j in fontes.JORNAIS}
         self.pendentes: set[str] = set()
         self.chegou: set[str] = set()
-        self.so_meus = False
+        self.filtro = ""  # "" = todas, ou "lista" ou "carteira"
         self.itens: dict[str, dict] = {}  # link -> manchete na tela
 
     def compose(self) -> ComposeResult:
@@ -250,7 +253,7 @@ class Noticias(ModalScreen):
 
     def on_mount(self) -> None:
         tabela = self.query_one(DataTable)
-        for chave, titulo, largura in (("hora", "Hora", 11), ("jornal", "Fonte", 11), ("ativo", "Ativo", 6)):
+        for chave, titulo, largura in (("hora", "Hora", 11), ("jornal", "Fonte", 14), ("ativo", "Ativo", 6)):
             tabela.add_column(titulo, key=chave, width=largura)
         tabela.add_column("Manchete", key="titulo")
         self.query_one("#resumo").border_title = "Notícia escolhida · Enter abre no navegador"
@@ -278,8 +281,8 @@ class Noticias(ModalScreen):
         if self.is_attached:
             self.desenhar()
 
-    def action_filtrar(self) -> None:
-        self.so_meus = not self.so_meus
+    def action_filtrar(self, grupo: str) -> None:
+        self.filtro = "" if self.filtro == grupo else grupo
         self.desenhar()
 
     def escolhida(self) -> dict | None:
@@ -305,16 +308,22 @@ class Noticias(ModalScreen):
         tabela = self.query_one(DataTable)
         # No topo, continua no topo e mostra a mais nova; senão, segue a notícia escolhida.
         antes = self.escolhida() if tabela.cursor_row > 0 else None
-        todas = []
+        todas, por_dia, self.ocultas = [], Counter(), set()
         for jornal, dado in self.dados.items():
-            for item in dado.extra.get("itens", []):
-                item = {**item, "jornal": jornal, "ativos": fontes.citados(item["titulo"], self.ativos)}
-                if item["ativos"] or not self.so_meus:
-                    todas.append(item)
+            for item in dado.extra.get("itens", []):  # da mais nova para a mais velha
+                ativos = fontes.citados(item["titulo"], self.grupos.get(self.filtro, self.ativos))
+                if self.filtro and not ativos:
+                    continue
+                dia = (jornal, item["hora"][:10])
+                por_dia[dia] += 1
+                if not self.filtro and not ativos and por_dia[dia] > fontes.POR_DIA.get(jornal, fontes.MAX_NOTICIAS):
+                    self.ocultas.add(jornal)
+                    continue
+                todas.append({**item, "jornal": jornal, "ativos": ativos})
         todas.sort(key=lambda i: i["hora"], reverse=True)
         self.itens = {i["link"]: i for i in todas}
         tabela.clear()
-        cabe = max(self.size.width - 45, 20)  # o que sobra depois de hora, fonte e ativo
+        cabe = max(self.size.width - 48, 20)  # o que sobra depois de hora, fonte e ativo
         for link, i in self.itens.items():
             titulo = i["titulo"] if len(i["titulo"]) <= cabe else i["titulo"][: cabe - 1].rstrip() + "…"
             marca = i["ativos"][0] + ("+" if len(i["ativos"]) > 1 else "") if i["ativos"] else ""
@@ -322,18 +331,28 @@ class Noticias(ModalScreen):
                            Text(titulo, no_wrap=True), key=link)
         if antes and antes["link"] in self.itens:
             tabela.move_cursor(row=tabela.get_row_index(antes["link"]))
-        tabela.border_title = "Notícias dos meus ativos" if self.so_meus else "Notícias do mercado"
+        tabela.border_title = {"": "Notícias do mercado", "lista": "Notícias dos ativos da minha lista",
+                               "carteira": "Notícias dos ativos da minha carteira"}[self.filtro]
         self.desenhar_resumo()
 
-        estado = Text(no_wrap=True, overflow="ellipsis")
+        partes = [("Última notícia de cada fonte:", FRACO)]
         for jornal, dado in self.dados.items():
             ultima = quando(dado.quando)
             if dado.erro:
-                estado.append(f"⚠ {jornal} falhou ({dado.erro}) · " + (f"última: {ultima}" if dado.quando else "sem notícia anterior") + "   ", AVISO)
+                partes.append((f"⚠ {jornal} falhou ({dado.erro}) · " + (f"última: {ultima}" if dado.quando else "sem notícia anterior"), AVISO))
             elif jornal not in self.chegou:
-                estado.append(f"… {jornal} buscando   ", FRACO)
+                partes.append((f"… {jornal} buscando", FRACO))
             else:
-                estado.append(f"● {jornal} · última: {ultima}   ", ALTA)
+                partes.append((f"● {jornal} {ultima}", ALTA))
+        for jornal in self.ocultas:
+            partes.append((f"{jornal}: aqui só as {fontes.POR_DIA[jornal]} últimas de cada dia; os filtros c e f procuram em todas.", FRACO))
+        estado, coluna = Text(), 0
+        for texto, cor in partes:  # quebra a linha entre uma fonte e outra, nunca no meio
+            if coluna and coluna + 3 + len(texto) > self.size.width - 2:
+                estado.append("\n")
+                coluna = 0
+            estado.append(("   " if coluna else "") + texto, cor)
+            coluna += len(texto) + (3 if coluna else 0)
         self.query_one("#jornais", Static).update(estado)
 
     def desenhar_resumo(self) -> None:
@@ -341,8 +360,11 @@ class Noticias(ModalScreen):
         if not noticia:
             if self.pendentes - self.chegou:
                 aviso = "buscando…"
-            elif self.so_meus and any(d.extra.get("itens") for d in self.dados.values()):
-                aviso = "Nenhuma manchete recente cita os ativos da sua lista. Tecle f para ver todas."
+            elif self.filtro == "carteira" and not self.grupos["carteira"]:
+                aviso = "Sua carteira está vazia. Para montar, tecle Esc e depois c. Para ver todas as notícias, tecle c."
+            elif self.filtro and any(d.extra.get("itens") for d in self.dados.values()):
+                tecla = "c" if self.filtro == "carteira" else "f"
+                aviso = f"Nenhuma manchete recente cita os ativos da sua {self.filtro}. Tecle {tecla} para ver todas."
             else:
                 aviso = "Nenhuma notícia para mostrar."
             caixa.border_subtitle = ""
@@ -1426,7 +1448,7 @@ class Terminal(App):
             self.notify("Não consegui gravar a carteira. A mudança vale só até fechar.", severity="error", timeout=15)
 
     def action_noticias(self) -> None:
-        self.push_screen(Noticias(list(self.acoes)))
+        self.push_screen(Noticias(list(self.acoes), fontes.ativos_em_carteira(self.carteira)))
 
     def action_adicionar(self) -> None:
         self.push_screen(Adicionar(), self.adicionar)

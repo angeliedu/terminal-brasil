@@ -20,7 +20,7 @@ I am an accountant who likes technology. I wanted to see the Brazilian market on
 - **Assets (Ativos):** price, daily change and a small chart on each row. You can add and remove assets.
 - **Selected asset:** chart of the last 6 months.
 - **Brazil (Brasil):** Selic, IPCA, the PTAX dollar rate and what the market expects for next year, according to the Focus survey.
-- **News (Notícias):** headlines on a separate screen, with a filter for the assets on your list. The headlines are in Portuguese.
+- **News (Notícias):** headlines from five sources on a separate screen, with filters for the assets in your portfolio and on your list. The headlines are in Portuguese.
 - **My portfolio (Minha carteira):** your purchases and sales, with the position in each asset, the result, a chart of its growth, and dividends by month and by year. You can build it from your B3 report.
 
 ![News screen](terminal-brasil/imagens/noticias.png)
@@ -100,7 +100,7 @@ The first run installs the libraries in a `.venv` folder inside the project. Aft
 | `r` | Refreshes now |
 | `q` | Quits |
 
-On the news screen, `Enter` opens the story in your browser, `f` shows only stories that mention your assets, and `Esc` goes back.
+On the news screen, `Enter` opens the story in your browser, `c` shows only stories that mention assets in your portfolio, `f` only those on your list, and `Esc` goes back. Valor publishes far more than the others, so the general list shows only its latest 15 stories of each day; the filters search all of them.
 
 ## Where the data comes from
 
@@ -108,7 +108,7 @@ On the news screen, `Enter` opens the story in your browser, `f` shows only stor
 |---|---|
 | Selic, IPCA, PTAX dollar rate and Focus | Central Bank of Brazil, through the [python-bcb](https://github.com/wilsonfreitas/python-bcb) library |
 | Quotes | Yahoo Finance, through the [yfinance](https://github.com/ranaroussi/yfinance) library |
-| News | RSS feeds from [InfoMoney](https://www.infomoney.com.br/) and [Money Times](https://www.moneytimes.com.br/) |
+| News | RSS feeds from [InfoMoney](https://www.infomoney.com.br/), [Money Times](https://www.moneytimes.com.br/), [Valor Econômico](https://valor.globo.com/financas/) (Finance section), [Brazil Journal](https://braziljournal.com/) and [NeoFeed](https://neofeed.com.br/) |
 
 The interface is built with [Textual](https://github.com/Textualize/textual).
 
@@ -120,6 +120,7 @@ The interface is built with [Textual](https://github.com/Textualize/textual).
 
 - Quotes may be delayed. In testing, B3 quotes arrived about 15 minutes late. The screen shows the time of each one.
 - The news filter looks for the asset's ticker or name in the headline, so it sometimes gets it wrong.
+- Some Valor stories are for subscribers only.
 
 ## Disclaimer
 

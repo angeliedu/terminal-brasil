@@ -508,6 +508,11 @@ def por_ativo(posicoes: list[Posicao]) -> dict[str, list[Posicao]]:
     return grupos
 
 
+def ativos_em_carteira(posicoes: list[Posicao]) -> list[Ativo]:
+    """Só os que ainda têm saldo; o que foi todo vendido não entra."""
+    return [movs[0].ativo for movs in por_ativo(posicoes).values() if apurar(movs).quantidade > 1e-9]
+
+
 @dataclass
 class Total:
     """Soma em reais só do que dá para somar; o resto vai nomeado em `fora`."""
@@ -622,8 +627,18 @@ JORNAIS = {
     "InfoMoney": ("https://www.infomoney.com.br/feed/", 3,
                   {"Mercados", "Economia", "Onde Investir", "Business"}),
     "Money Times": ("https://www.moneytimes.com.br/mercados/feed/", 2, None),
+    "Valor": ("https://pox.globo.com/rss/valor/financas/", 1, None),
+    "Brazil Journal": ("https://braziljournal.com/feed/", 1, None),
+    "NeoFeed": ("https://neofeed.com.br/feed/", 2, None),
 }
-DIAS_NOTICIAS, MAX_NOTICIAS = 3, 80
+MAX_NOTICIAS = 150
+POR_DIA = {"Valor": 15}  # publica umas 45 por dia; sem limite, tomaria a lista das outras fontes
+# Os que publicam pouco ficam mais dias, para um feriado longo não esvaziar a lista.
+DIAS_NOTICIAS = {"Brazil Journal": 10, "NeoFeed": 10}
+
+
+def dias_noticias(jornal: str) -> int:
+    return DIAS_NOTICIAS.get(jornal, 3)
 
 
 class _SoTexto(HTMLParser):
@@ -682,7 +697,7 @@ def noticias(jornal: str) -> Dado:
         if not novos:
             raise SemDados("veio sem notícias")
         # O RSS só traz as últimas; as que já vimos continuam por alguns dias.
-        desde = (datetime.now(SP) - timedelta(days=DIAS_NOTICIAS)).isoformat()
+        desde = (datetime.now(SP) - timedelta(days=dias_noticias(jornal))).isoformat()
         todos = {i["link"]: i for i in guardado(f"noticias:{jornal}", jornal).extra.get("itens", [])}
         todos.update((i["link"], i) for i in novos)
         itens = sorted((i for i in todos.values() if i["hora"] >= desde), key=lambda i: i["hora"], reverse=True)
@@ -693,23 +708,33 @@ def noticias(jornal: str) -> Dado:
     return _buscar(f"noticias:{jornal}", jornal, buscar)
 
 
-APELIDOS = {"MGLU": ["Magalu"], "WEGE": ["Weg"], "PETR": ["Petrobras"], "BBAS": ["BB"]}
+# Como a imprensa chama quem tem outro nome no cadastro do Yahoo.
+APELIDOS = {
+    "ASAI": ["Assaí"], "AXIA": ["Axia", "Eletrobras"], "BBAS": ["BB"], "BBDC": ["Bradesco"], "BHIA": ["Casas Bahia"],
+    "BPAC": ["BTG Pactual", "BTG"], "CMIG": ["Cemig"], "CPFE": ["CPFL"], "CPLE": ["Copel"], "CSMG": ["Copasa"],
+    "CSNA": ["CSN"], "CXSE": ["Caixa Seguridade"], "EGIE": ["Engie"], "GOAU": ["Metalúrgica Gerdau"], "HAPV": ["Hapvida"],
+    "IRBR": ["IRB"], "ISAE": ["Isa Energia"], "MGLU": ["Magalu"], "MRVE": ["MRV"], "PCAR": ["GPA", "Pão de Açúcar"],
+    "PETR": ["Petrobras"], "PSSA": ["Porto Seguro"], "RADL": ["RD Saúde", "Raia Drogasil"], "RDOR": ["Rede D'Or", "Rede D’Or"],
+    "RENT": ["Localiza"], "SANB": ["Santander"], "SAPR": ["Sanepar"], "SBSP": ["Sabesp"], "TAEE": ["Taesa"],
+    "USIM": ["Usiminas"], "VBBR": ["Vibra"], "VIVT": ["Vivo", "Telefônica"], "WEGE": ["Weg"],
+}
+# Continuações que mudam o sentido: "Vale a pena", "BB Seguridade", "Itaú BBA" (relatório do banco sobre outros).
+MENOS = {"Vale": "a pena|lembrar|mais|tudo|ressaltar|destacar|a ", "BB": "Seguridade|Seguros|Investimentos|BI",
+         "Banco do Brasil": "Seguridade", "Itaú": "BBA", "Bradesco": "BBI"}
 
 
 def _nomes(ativo: Ativo) -> list[str]:
     """Como a imprensa costuma chamar a empresa, a partir do nome cadastrado."""
     curto = re.split(r" (?:S[./]?A\b|Inc\b|Corp|USD|ON\b|PN\b|Unibanco|Holding|Participações|Fundo|-|\()|,", ativo.nome)[0]
     curto = re.sub(r"^(?:Banco|Companhia|Cia\.?) (?!d[aeo]\b)", "", curto).strip()
-    return [n for n in [curto, *APELIDOS.get(ativo.curto[:4], [])] if len(n) > 1]
+    return [n for n in dict.fromkeys([curto, *APELIDOS.get(ativo.curto[:4], [])]) if len(n) > 1]
 
 
 def citados(titulo: str, ativos: list[Ativo]) -> list[str]:
     """Ativos da lista citados no título, pelo código ou pelo nome."""
     achados = []
     for a in ativos:
-        # "Vale" também é verbo: "Vale a pena", "Vale lembrar"
-        nomes = "|".join(re.escape(n) + (r"(?! (?:a pena|lembrar|mais|tudo|ressaltar|destacar|a )\b)" if n == "Vale" else "")
-                         for n in _nomes(a))
+        nomes = "|".join(re.escape(n) + (rf"(?! (?:{MENOS[n]})\b)" if n in MENOS else "") for n in _nomes(a))
         raiz = re.match(r"([A-Z][A-Z0-9]{3})\d{1,2}$", a.curto)
         codigo = raiz[1] + r"\d{1,2}" if raiz else re.escape(a.curto)
         if re.search(rf"(?<!\w)(?:{codigo}{'|' + nomes if nomes else ''})(?!\w)", titulo):

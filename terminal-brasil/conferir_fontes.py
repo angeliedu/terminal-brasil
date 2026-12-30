@@ -87,7 +87,7 @@ def jornal(nome: str):
     d = fontes.noticias(nome)
     if d.erro:
         return d.erro, ""
-    return recente(d.quando, fontes.DIAS_NOTICIAS), f"{len(d.extra['itens'])} notícias, a última de {data_br(d.quando)}"
+    return recente(d.quando, fontes.dias_noticias(nome)), f"{len(d.extra['itens'])} notícias, a última de {data_br(d.quando)}"
 
 
 CONFERENCIAS = {
